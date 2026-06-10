@@ -1,26 +1,31 @@
-"""Minimal agent surface for the initial project skeleton."""
+"""Public agent surface."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from gaia_graph.graph import run_graph
+
 
 @dataclass(frozen=True)
 class AgentResponse:
-    """Placeholder response returned by the stage 0 agent."""
+    """Response returned by the graph-backed agent."""
 
     question: str
     answer: str
+    plan: str
+    draft_answer: str
+    logs: list[str]
 
 
 def answer_question(question: str) -> AgentResponse:
-    """Return a deterministic placeholder answer for a question."""
+    """Run the LangGraph workflow and return the final answer."""
 
-    normalized_question = question.strip()
-    if not normalized_question:
-        raise ValueError("question must not be empty")
-
+    state = run_graph(question)
     return AgentResponse(
-        question=normalized_question,
-        answer=f"Placeholder answer for: {normalized_question}",
+        question=state["question"],
+        answer=state["final_answer"],
+        plan=state["plan"],
+        draft_answer=state["draft_answer"],
+        logs=state["logs"],
     )

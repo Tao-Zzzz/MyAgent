@@ -10,7 +10,7 @@ from gaia_graph.agent import answer_question
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gaia_graph",
-        description="Run the Gaia Graph placeholder agent.",
+        description="Run the Gaia Graph agent.",
     )
     parser.add_argument("question", help="Question text to answer.")
     return parser

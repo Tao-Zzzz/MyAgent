@@ -2,14 +2,14 @@
 
 `gaia_graph` is a small Python project for growing a GAIA-style question answering agent with LangGraph.
 
-This first stage creates the minimum runnable skeleton:
+This project currently includes the first real LangGraph flow:
 
 - a `src/` based Python package
 - a command line entry point
-- a simple placeholder agent function
+- a deterministic LangGraph workflow
 - tests that do not require an API key or network access
 
-Later stages can replace the placeholder function with a real LangGraph state graph, tools, evidence tracking, verification loops, and local evals.
+Later stages can add model clients, tools, evidence tracking, verification loops, and local evals.
 
 ## Install
 
@@ -31,13 +31,21 @@ Or, after installation:
 gaia-graph "hello"
 ```
 
-The current output is a placeholder answer. It proves the project layout, package import path, and CLI are working before more complex agent logic is added.
+The current output comes from a mock solver node, so it is deterministic and works without an API key.
 
 ## Test
 
 ```powershell
 python -m pytest
 ```
+
+## LangGraph Concepts In This Project
+
+- State: `AgentState` in `src/gaia_graph/state.py`. It carries `question`, `plan`, `draft_answer`, `final_answer`, and `logs`.
+- Nodes: `planner`, `solver`, and `formatter` in `src/gaia_graph/nodes/`. Each node reads state and returns updates.
+- Edges: `src/gaia_graph/graph.py` wires the fixed flow `START -> planner -> solver -> formatter -> END`.
+
+The nodes are deliberately simple rules for now. This keeps tests stable before real LLM calls are introduced.
 
 ## Project Layout
 
@@ -53,12 +61,19 @@ gaia_graph/
       __main__.py
       agent.py
       cli.py
+      graph.py
+      state.py
+      nodes/
+        __init__.py
+        formatter.py
+        planner.py
+        solver.py
   tests/
     test_agent.py
 ```
 
 ## Next Stage
 
-The next step is to add the first real LangGraph flow:
+The next step is to add a mockable model client:
 
-`planner -> solver -> formatter`
+`MockModelClient` for tests and `OpenAIModelClient` for real model calls.
