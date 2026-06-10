@@ -2,14 +2,15 @@
 
 `gaia_graph` is a small Python project for growing a GAIA-style question answering agent with LangGraph.
 
-This project currently includes the first real LangGraph flow:
+This project currently includes a model-backed LangGraph flow:
 
 - a `src/` based Python package
 - a command line entry point
 - a deterministic LangGraph workflow
+- a mockable model client abstraction
 - tests that do not require an API key or network access
 
-Later stages can add model clients, tools, evidence tracking, verification loops, and local evals.
+Later stages can add tools, evidence tracking, verification loops, and local evals.
 
 ## Install
 
@@ -33,6 +34,20 @@ gaia-graph "hello"
 
 The current output comes from a mock solver node, so it is deterministic and works without an API key.
 
+Mock mode is the default. You can also be explicit:
+
+```powershell
+python -m gaia_graph "hello" --mock
+```
+
+To use a real OpenAI-compatible model, copy `.env.example` to `.env`, fill in `OPENAI_API_KEY`, and run:
+
+```powershell
+python -m gaia_graph "hello" --real --model gpt-4o-mini
+```
+
+Do not commit real API keys.
+
 ## Test
 
 ```powershell
@@ -44,8 +59,9 @@ python -m pytest
 - State: `AgentState` in `src/gaia_graph/state.py`. It carries `question`, `plan`, `draft_answer`, `final_answer`, and `logs`.
 - Nodes: `planner`, `solver`, and `formatter` in `src/gaia_graph/nodes/`. Each node reads state and returns updates.
 - Edges: `src/gaia_graph/graph.py` wires the fixed flow `START -> planner -> solver -> formatter -> END`.
+- Model client: `src/gaia_graph/models.py` defines `ModelClient`, `MockModelClient`, and `OpenAIModelClient`. Nodes call the interface, not SDK details.
 
-The nodes are deliberately simple rules for now. This keeps tests stable before real LLM calls are introduced.
+Tests use `MockModelClient`, so they do not require network access or a real API key.
 
 ## Project Layout
 
@@ -61,7 +77,9 @@ gaia_graph/
       __main__.py
       agent.py
       cli.py
+      config.py
       graph.py
+      models.py
       state.py
       nodes/
         __init__.py
@@ -74,6 +92,6 @@ gaia_graph/
 
 ## Next Stage
 
-The next step is to add a mockable model client:
+The next step is to add structured local tools:
 
-`MockModelClient` for tests and `OpenAIModelClient` for real model calls.
+`calculator`, `date_tool`, and `text_search`, then route tool calls through the graph.

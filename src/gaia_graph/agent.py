@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from gaia_graph.graph import run_graph
+from gaia_graph.models import ModelClient
 
 
 @dataclass(frozen=True)
@@ -18,10 +19,16 @@ class AgentResponse:
     logs: list[str]
 
 
-def answer_question(question: str) -> AgentResponse:
+def answer_question(
+    question: str,
+    *,
+    model_client: ModelClient | None = None,
+    mock: bool = True,
+    model: str | None = None,
+) -> AgentResponse:
     """Run the LangGraph workflow and return the final answer."""
 
-    state = run_graph(question)
+    state = run_graph(question, model_client=model_client, mock=mock, model=model)
     return AgentResponse(
         question=state["question"],
         answer=state["final_answer"],

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from gaia_graph.models import ModelClient
+
 
 class AgentState(TypedDict):
     """Shared state passed between LangGraph nodes."""
@@ -13,9 +15,10 @@ class AgentState(TypedDict):
     draft_answer: str
     final_answer: str
     logs: list[str]
+    model_client: ModelClient
 
 
-def initial_state(question: str) -> AgentState:
+def initial_state(question: str, model_client: ModelClient) -> AgentState:
     normalized_question = question.strip()
     if not normalized_question:
         raise ValueError("question must not be empty")
@@ -26,4 +29,5 @@ def initial_state(question: str) -> AgentState:
         "draft_answer": "",
         "final_answer": "",
         "logs": [],
+        "model_client": model_client,
     }
