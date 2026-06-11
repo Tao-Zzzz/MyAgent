@@ -5,21 +5,27 @@ from __future__ import annotations
 from langgraph.graph import END, START, StateGraph
 
 from gaia_graph.models import ModelClient, create_model_client
-from gaia_graph.nodes import formatter, planner, solver
+from gaia_graph.nodes import formatter, planner, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import AgentState, initial_state
 
 
 def build_graph():
-    """Build and compile the minimal planner -> solver -> formatter graph."""
+    """Build and compile the tool-aware agent graph."""
 
     builder = StateGraph(AgentState)
     builder.add_node("planner", planner)
+    builder.add_node("tool_router", tool_router)
+    builder.add_node("tool_executor", tool_executor)
     builder.add_node("solver", solver)
+    builder.add_node("verifier", verifier)
     builder.add_node("formatter", formatter)
 
     builder.add_edge(START, "planner")
-    builder.add_edge("planner", "solver")
-    builder.add_edge("solver", "formatter")
+    builder.add_edge("planner", "tool_router")
+    builder.add_edge("tool_router", "tool_executor")
+    builder.add_edge("tool_executor", "solver")
+    builder.add_edge("solver", "verifier")
+    builder.add_edge("verifier", "formatter")
     builder.add_edge("formatter", END)
 
     return builder.compile()

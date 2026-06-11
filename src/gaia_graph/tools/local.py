@@ -1,0 +1,120 @@
+"""Local deterministic tools used by the agent."""
+
+from __future__ import annotations
+
+import ast
+import operator
+import re
+from datetime import date, datetime
+from typing import Any, Callable
+
+from gaia_graph.tools.base import ToolCall, ToolResult
+
+
+_BINARY_OPERATORS: dict[type[ast.operator], Callable[[Any, Any], Any]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+
+_UNARY_OPERATORS: dict[type[ast.unaryop], Callable[[Any], Any]] = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def calculator(expression: str) -> str:
+    """Safely evaluate a simple arithmetic expression."""
+
+    parsed = ast.parse(expression, mode="eval")
+    value = _evaluate_math_node(parsed.body)
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value)
+
+
+def _evaluate_math_node(node: ast.AST) -> int | float:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
+        left = _evaluate_math_node(node.left)
+        right = _evaluate_math_node(node.right)
+        return _BINARY_OPERATORS[type(node.op)](left, right)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPERATORS:
+        operand = _evaluate_math_node(node.operand)
+        return _UNARY_OPERATORS[type(node.op)](operand)
+    raise ValueError("only simple arithmetic expressions are supported")
+
+
+def date_tool(action: str, start: str | None = None, end: str | None = None, value: str | None = None) -> str:
+    """Handle simple date and year calculations."""
+
+    if action == "year_difference":
+        if not start or not end:
+            raise ValueError("start and end years are required")
+        return str(abs(int(end) - int(start)))
+
+    if action == "date_difference":
+        if not start or not end:
+            raise ValueError("start and end dates are required")
+        start_date = _parse_date(start)
+        end_date = _parse_date(end)
+        return str(abs((end_date - start_date).days))
+
+    if action == "weekday":
+        if not value:
+            raise ValueError("value date is required")
+        return _parse_date(value).strftime("%A")
+
+    raise ValueError(f"unsupported date action: {action}")
+
+
+def _parse_date(value: str) -> date:
+    return datetime.strptime(value, "%Y-%m-%d").date()
+
+
+def text_search(text: str, keyword: str) -> str:
+    """Find case-insensitive keyword occurrences in text."""
+
+    if not keyword:
+        raise ValueError("keyword is required")
+    matches = [match.start() for match in re.finditer(re.escape(keyword), text, flags=re.IGNORECASE)]
+    if not matches:
+        return "0 matches"
+    return f"{len(matches)} matches at positions: {', '.join(str(position) for position in matches)}"
+
+
+def execute_tool(call: ToolCall) -> ToolResult:
+    """Execute one tool call and convert exceptions into ToolResult errors."""
+
+    try:
+        if call.name == "calculator":
+            output = calculator(str(call.args.get("expression", "")))
+        elif call.name == "date_tool":
+            output = date_tool(
+                action=str(call.args.get("action", "")),
+                start=_optional_string(call.args.get("start")),
+                end=_optional_string(call.args.get("end")),
+                value=_optional_string(call.args.get("value")),
+            )
+        elif call.name == "text_search":
+            output = text_search(
+                text=str(call.args.get("text", "")),
+                keyword=str(call.args.get("keyword", "")),
+            )
+        else:
+            raise ValueError(f"unknown tool: {call.name}")
+    except Exception as exc:
+        return ToolResult(name=call.name, success=False, output="", error=str(exc))
+
+    return ToolResult(name=call.name, success=True, output=output)
+
+
+def _optional_string(value: Any) -> str | None:
+    if value is None:
+        return None
+    return str(value)

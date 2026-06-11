@@ -1,0 +1,77 @@
+"""Tool routing node."""
+
+from __future__ import annotations
+
+import re
+
+from gaia_graph.state import AgentState
+from gaia_graph.tools import ToolCall
+
+
+def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
+    """Select local tools with deterministic routing rules."""
+
+    question = state["question"]
+    calls: list[ToolCall] = []
+
+    arithmetic = _extract_arithmetic_expression(question)
+    if arithmetic:
+        calls.append(ToolCall(name="calculator", args={"expression": arithmetic}))
+
+    date_call = _route_date_question(question)
+    if date_call:
+        calls.append(date_call)
+
+    text_call = _route_text_search(question)
+    if text_call:
+        calls.append(text_call)
+
+    return {
+        "tool_calls": calls,
+        "logs": state["logs"] + [f"tool_router: selected {len(calls)} tool call(s)"],
+    }
+
+
+def _extract_arithmetic_expression(question: str) -> str | None:
+    if re.search(r"\d{4}-\d{2}-\d{2}", question):
+        return None
+    matches = re.findall(r"(?<!\d{4}-)[\d\s+\-*/().%]+", question)
+    for match in matches:
+        expression = match.strip()
+        if re.search(r"\d", expression) and re.search(r"[+\-*/%]", expression):
+            return expression
+    return None
+
+
+def _route_date_question(question: str) -> ToolCall | None:
+    lowered = question.lower()
+    dates = re.findall(r"\d{4}-\d{2}-\d{2}", question)
+    if "weekday" in lowered and dates:
+        return ToolCall(name="date_tool", args={"action": "weekday", "value": dates[0]})
+    if len(dates) >= 2:
+        return ToolCall(
+            name="date_tool",
+            args={"action": "date_difference", "start": dates[0], "end": dates[1]},
+        )
+
+    years = re.findall(r"\b(1\d{3}|2\d{3})\b", question)
+    if len(years) >= 2 and any(word in lowered for word in ("year", "between", "difference")):
+        return ToolCall(
+            name="date_tool",
+            args={"action": "year_difference", "start": years[0], "end": years[1]},
+        )
+    return None
+
+
+def _route_text_search(question: str) -> ToolCall | None:
+    pattern = re.compile(
+        r"(?:find|search)\s+[\"'](?P<keyword>[^\"']+)[\"']\s+in\s+[\"'](?P<text>[^\"']+)[\"']",
+        flags=re.IGNORECASE,
+    )
+    match = pattern.search(question)
+    if not match:
+        return None
+    return ToolCall(
+        name="text_search",
+        args={"keyword": match.group("keyword"), "text": match.group("text")},
+    )

@@ -8,8 +8,9 @@ import pytest
 from gaia_graph.agent import answer_question
 from gaia_graph.graph import build_graph
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
-from gaia_graph.nodes import formatter, planner, solver
+from gaia_graph.nodes import formatter, planner, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import initial_state
+from gaia_graph.tools import ToolCall
 
 
 def test_answer_question_returns_placeholder_answer() -> None:
@@ -21,9 +22,13 @@ def test_answer_question_returns_placeholder_answer() -> None:
     assert response.draft_answer == "Draft answer for: hello"
     assert response.logs == [
         "planner: created a model-backed plan",
+        "tool_router: selected 0 tool call(s)",
+        "tool_executor: executed 0 tool call(s), 0 error(s)",
         "solver: produced a model-backed draft answer",
+        "verifier: passed",
         "formatter: wrote final_answer",
     ]
+    assert response.verification == {"passed": True, "reasons": []}
 
 
 def test_answer_question_rejects_empty_question() -> None:
@@ -48,6 +53,7 @@ def test_graph_compiles_and_runs() -> None:
     result = graph.invoke(initial_state("hello", MockModelClient()))
 
     assert result["final_answer"] == "Draft answer for: hello"
+    assert result["verification"] == {"passed": True, "reasons": []}
     assert result["logs"][-1] == "formatter: wrote final_answer"
 
 
@@ -55,11 +61,17 @@ def test_nodes_update_expected_state_fields() -> None:
     state = initial_state("hello", MockModelClient())
 
     planned = {**state, **planner(state)}
-    solved = {**planned, **solver(planned)}
-    formatted = {**solved, **formatter(solved)}
+    routed = {**planned, **tool_router(planned)}
+    executed = {**routed, **tool_executor(routed)}
+    solved = {**executed, **solver(executed)}
+    verified = {**solved, **verifier(solved)}
+    formatted = {**verified, **formatter(verified)}
 
     assert planned["plan"].startswith("Understand the question")
+    assert routed["tool_calls"] == []
+    assert executed["tool_results"] == []
     assert solved["draft_answer"] == "Draft answer for: hello"
+    assert verified["verification"] == {"passed": True, "reasons": []}
     assert formatted["final_answer"] == "Draft answer for: hello"
 
 
@@ -75,3 +87,36 @@ def test_real_model_client_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> 
 
     with pytest.raises(ValueError, match="OPENAI_API_KEY is required"):
         OpenAIModelClient()
+
+
+def test_math_question_routes_to_calculator_and_uses_result() -> None:
+    response = answer_question("What is 2 + 3 * 4?")
+
+    assert [call.name for call in initial_state("x", MockModelClient())["tool_calls"]] == []
+    assert "calculator=14" in response.answer
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_date_question_routes_to_date_tool() -> None:
+    state = initial_state("How many days between 2024-01-01 and 2024-01-11?", MockModelClient())
+    routed = {**state, **tool_router(state)}
+
+    assert routed["tool_calls"] == [
+        ToolCall(
+            name="date_tool",
+            args={"action": "date_difference", "start": "2024-01-01", "end": "2024-01-11"},
+        )
+    ]
+
+
+def test_tool_errors_do_not_crash_program() -> None:
+    state = initial_state("bad tool", MockModelClient())
+    state["tool_calls"] = [ToolCall(name="calculator", args={"expression": "__import__('os')"})]
+
+    executed = {**state, **tool_executor(state)}
+    solved = {**executed, **solver(executed)}
+    verified = {**solved, **verifier(solved)}
+    formatted = {**verified, **formatter(verified)}
+
+    assert executed["tool_results"][0].success is False
+    assert "Verification failed" in formatted["final_answer"]

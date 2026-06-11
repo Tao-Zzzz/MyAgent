@@ -17,6 +17,7 @@ class AgentResponse:
     plan: str
     draft_answer: str
     logs: list[str]
+    verification: dict[str, object]
 
 
 def answer_question(
@@ -35,4 +36,5 @@ def answer_question(
         plan=state["plan"],
         draft_answer=state["draft_answer"],
         logs=state["logs"],
+        verification=state["verification"],
     )

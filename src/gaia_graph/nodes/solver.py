@@ -8,7 +8,12 @@ from gaia_graph.state import AgentState
 def solver(state: AgentState) -> dict[str, str | list[str]]:
     """Produce a draft answer from the plan."""
 
-    draft_answer = state["model_client"].solve(state["question"], state["plan"])
+    successful_results = [result for result in state["tool_results"] if result.success]
+    if successful_results:
+        joined_outputs = "; ".join(f"{result.name}={result.output}" for result in successful_results)
+        draft_answer = f"Answer based on tool results: {joined_outputs}"
+    else:
+        draft_answer = state["model_client"].solve(state["question"], state["plan"])
     return {
         "draft_answer": draft_answer,
         "logs": state["logs"] + ["solver: produced a model-backed draft answer"],
