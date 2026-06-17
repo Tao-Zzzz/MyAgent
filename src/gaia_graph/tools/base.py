@@ -22,3 +22,4 @@ class ToolResult:
     success: bool
     output: str
     error: str | None = None
+    data: Any | None = None

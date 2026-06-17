@@ -9,6 +9,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 
 from gaia_graph.tools.base import ToolCall, ToolResult
+from gaia_graph.tools.web import mock_web_search, web_fetch
 
 
 _BINARY_OPERATORS: dict[type[ast.operator], Callable[[Any, Any], Any]] = {
@@ -105,6 +106,19 @@ def execute_tool(call: ToolCall) -> ToolResult:
             output = text_search(
                 text=str(call.args.get("text", "")),
                 keyword=str(call.args.get("keyword", "")),
+            )
+        elif call.name == "web_search":
+            results = mock_web_search(str(call.args.get("query", "")))
+            data = [result.__dict__ for result in results]
+            output = "; ".join(result.snippet for result in results)
+            return ToolResult(name=call.name, success=True, output=output, data=data)
+        elif call.name == "web_fetch":
+            result = web_fetch(str(call.args.get("url", "")))
+            return ToolResult(
+                name=call.name,
+                success=True,
+                output=result.snippet,
+                data=result.__dict__,
             )
         else:
             raise ValueError(f"unknown tool: {call.name}")

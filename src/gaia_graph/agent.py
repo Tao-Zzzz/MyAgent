@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from gaia_graph.evidence import Evidence
 from gaia_graph.graph import run_graph
 from gaia_graph.models import ModelClient
 
@@ -18,6 +19,7 @@ class AgentResponse:
     draft_answer: str
     logs: list[str]
     verification: dict[str, object]
+    evidence: list[Evidence]
 
 
 def answer_question(
@@ -37,4 +39,5 @@ def answer_question(
         draft_answer=state["draft_answer"],
         logs=state["logs"],
         verification=state["verification"],
+        evidence=state["evidence"],
     )

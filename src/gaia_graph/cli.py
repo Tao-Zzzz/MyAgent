@@ -26,6 +26,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Use the OpenAI-compatible model client configured by .env.",
     )
     parser.add_argument("--model", help="Model name to use.")
+    parser.add_argument(
+        "--show-evidence",
+        action="store_true",
+        help="Print collected evidence summaries after the answer.",
+    )
     return parser
 
 
@@ -35,4 +40,11 @@ def main(argv: list[str] | None = None) -> int:
 
     response = answer_question(args.question, mock=args.mock, model=args.model)
     print(response.answer)
+    if args.show_evidence and response.evidence:
+        print()
+        print("Evidence:")
+        for index, item in enumerate(response.evidence, start=1):
+            reference = item.reference or "unknown source"
+            print(f"{index}. {item.title} ({reference})")
+            print(f"   {item.snippet}")
     return 0

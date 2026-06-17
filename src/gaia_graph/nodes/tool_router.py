@@ -26,6 +26,10 @@ def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
     if text_call:
         calls.append(text_call)
 
+    web_call = _route_web_search(question)
+    if web_call:
+        calls.append(web_call)
+
     return {
         "tool_calls": calls,
         "logs": state["logs"] + [f"tool_router: selected {len(calls)} tool call(s)"],
@@ -75,3 +79,10 @@ def _route_text_search(question: str) -> ToolCall | None:
         name="text_search",
         args={"keyword": match.group("keyword"), "text": match.group("text")},
     )
+
+
+def _route_web_search(question: str) -> ToolCall | None:
+    lowered = question.lower()
+    if any(phrase in lowered for phrase in ("web search", "search web", "evidence", "source")):
+        return ToolCall(name="web_search", args={"query": question})
+    return None

@@ -5,7 +5,7 @@ from __future__ import annotations
 from langgraph.graph import END, START, StateGraph
 
 from gaia_graph.models import ModelClient, create_model_client
-from gaia_graph.nodes import formatter, planner, solver, tool_executor, tool_router, verifier
+from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import AgentState, initial_state
 
 
@@ -16,6 +16,7 @@ def build_graph():
     builder.add_node("planner", planner)
     builder.add_node("tool_router", tool_router)
     builder.add_node("tool_executor", tool_executor)
+    builder.add_node("researcher", researcher)
     builder.add_node("solver", solver)
     builder.add_node("verifier", verifier)
     builder.add_node("formatter", formatter)
@@ -23,7 +24,8 @@ def build_graph():
     builder.add_edge(START, "planner")
     builder.add_edge("planner", "tool_router")
     builder.add_edge("tool_router", "tool_executor")
-    builder.add_edge("tool_executor", "solver")
+    builder.add_edge("tool_executor", "researcher")
+    builder.add_edge("researcher", "solver")
     builder.add_edge("solver", "verifier")
     builder.add_edge("verifier", "formatter")
     builder.add_edge("formatter", END)

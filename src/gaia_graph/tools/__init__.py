@@ -2,5 +2,14 @@
 
 from gaia_graph.tools.base import ToolCall, ToolResult
 from gaia_graph.tools.local import execute_tool
+from gaia_graph.tools.web import WebFetchResult, WebSearchResult, mock_web_search, web_fetch
 
-__all__ = ["ToolCall", "ToolResult", "execute_tool"]
+__all__ = [
+    "ToolCall",
+    "ToolResult",
+    "WebFetchResult",
+    "WebSearchResult",
+    "execute_tool",
+    "mock_web_search",
+    "web_fetch",
+]

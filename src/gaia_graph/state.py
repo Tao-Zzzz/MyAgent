@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from gaia_graph.evidence import Evidence
 from gaia_graph.models import ModelClient
 from gaia_graph.tools import ToolCall, ToolResult
 
@@ -19,6 +20,7 @@ class AgentState(TypedDict):
     model_client: ModelClient
     tool_calls: list[ToolCall]
     tool_results: list[ToolResult]
+    evidence: list[Evidence]
     verification: dict[str, object]
 
 
@@ -36,5 +38,6 @@ def initial_state(question: str, model_client: ModelClient) -> AgentState:
         "model_client": model_client,
         "tool_calls": [],
         "tool_results": [],
+        "evidence": [],
         "verification": {},
     }

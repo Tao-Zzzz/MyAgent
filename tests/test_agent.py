@@ -8,9 +8,10 @@ import pytest
 from gaia_graph.agent import answer_question
 from gaia_graph.graph import build_graph
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
-from gaia_graph.nodes import formatter, planner, solver, tool_executor, tool_router, verifier
+from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import initial_state
 from gaia_graph.tools import ToolCall
+from gaia_graph.tools.web import extract_html_text
 
 
 def test_answer_question_returns_placeholder_answer() -> None:
@@ -24,6 +25,7 @@ def test_answer_question_returns_placeholder_answer() -> None:
         "planner: created a model-backed plan",
         "tool_router: selected 0 tool call(s)",
         "tool_executor: executed 0 tool call(s), 0 error(s)",
+        "researcher: collected 0 evidence item(s)",
         "solver: produced a model-backed draft answer",
         "verifier: passed",
         "formatter: wrote final_answer",
@@ -63,13 +65,15 @@ def test_nodes_update_expected_state_fields() -> None:
     planned = {**state, **planner(state)}
     routed = {**planned, **tool_router(planned)}
     executed = {**routed, **tool_executor(routed)}
-    solved = {**executed, **solver(executed)}
+    researched = {**executed, **researcher(executed)}
+    solved = {**researched, **solver(researched)}
     verified = {**solved, **verifier(solved)}
     formatted = {**verified, **formatter(verified)}
 
     assert planned["plan"].startswith("Understand the question")
     assert routed["tool_calls"] == []
     assert executed["tool_results"] == []
+    assert researched["evidence"] == []
     assert solved["draft_answer"] == "Draft answer for: hello"
     assert verified["verification"] == {"passed": True, "reasons": []}
     assert formatted["final_answer"] == "Draft answer for: hello"
@@ -114,9 +118,49 @@ def test_tool_errors_do_not_crash_program() -> None:
     state["tool_calls"] = [ToolCall(name="calculator", args={"expression": "__import__('os')"})]
 
     executed = {**state, **tool_executor(state)}
-    solved = {**executed, **solver(executed)}
+    researched = {**executed, **researcher(executed)}
+    solved = {**researched, **solver(researched)}
     verified = {**solved, **verifier(solved)}
     formatted = {**verified, **formatter(verified)}
 
     assert executed["tool_results"][0].success is False
     assert "Verification failed" in formatted["final_answer"]
+
+
+def test_web_search_creates_evidence_and_uses_it_in_answer() -> None:
+    response = answer_question("Use web search evidence for LangGraph")
+
+    assert response.evidence
+    assert response.evidence[0].source_type == "web_search"
+    assert response.evidence[0].reference.startswith("https://example.com/search")
+    assert "Answer based on evidence" in response.answer
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_extract_html_text_returns_title_and_snippet() -> None:
+    title, snippet = extract_html_text(
+        "<html><head><title>Example Page</title><style>.x{}</style></head>"
+        "<body><h1>Hello</h1><p>Useful body text.</p><script>ignore()</script></body></html>"
+    )
+
+    assert title == "Example Page"
+    assert snippet == "Hello Useful body text."
+
+
+def test_cli_can_show_evidence() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "gaia_graph",
+            "Use web search evidence for LangGraph",
+            "--show-evidence",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "Answer based on evidence" in result.stdout
+    assert "Evidence:" in result.stdout
+    assert "https://example.com/search" in result.stdout

@@ -11,12 +11,29 @@ def verifier(state: AgentState) -> dict[str, dict[str, Any] | list[str]]:
     """Run lightweight checks over the draft answer and tool results."""
 
     errors = [result for result in state["tool_results"] if not result.success]
-    successful_outputs = [result.output for result in state["tool_results"] if result.success]
+    successful_outputs = [
+        result.output
+        for result in state["tool_results"]
+        if result.success and result.name not in {"web_search", "web_fetch"}
+    ]
     missing_tool_usage = bool(successful_outputs) and not any(
         output and output in state["draft_answer"] for output in successful_outputs
     )
+    needs_evidence = any(call.name in {"web_search", "web_fetch"} for call in state["tool_calls"])
+    missing_evidence = needs_evidence and not state["evidence"]
+    invalid_evidence_source = any(not item.reference for item in state["evidence"])
+    missing_evidence_usage = bool(state["evidence"]) and not any(
+        item.snippet and item.snippet in state["draft_answer"] for item in state["evidence"]
+    )
 
-    passed = bool(state["draft_answer"]) and not errors and not missing_tool_usage
+    passed = (
+        bool(state["draft_answer"])
+        and not errors
+        and not missing_tool_usage
+        and not missing_evidence
+        and not invalid_evidence_source
+        and not missing_evidence_usage
+    )
     reasons: list[str] = []
     if not state["draft_answer"]:
         reasons.append("missing draft answer")
@@ -24,6 +41,12 @@ def verifier(state: AgentState) -> dict[str, dict[str, Any] | list[str]]:
         reasons.extend(f"{result.name}: {result.error}" for result in errors)
     if missing_tool_usage:
         reasons.append("draft answer did not include tool result")
+    if missing_evidence:
+        reasons.append("missing evidence")
+    if invalid_evidence_source:
+        reasons.append("evidence is missing url or source_id")
+    if missing_evidence_usage:
+        reasons.append("draft answer did not include evidence snippet")
 
     return {
         "verification": {"passed": passed, "reasons": reasons},
