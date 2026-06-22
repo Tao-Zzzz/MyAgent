@@ -27,6 +27,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--model", help="Model name to use.")
     parser.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        dest="files",
+        help="Attach a TXT, CSV, or PDF file. Can be used multiple times.",
+    )
+    parser.add_argument(
         "--show-evidence",
         action="store_true",
         help="Print collected evidence summaries after the answer.",
@@ -38,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    response = answer_question(args.question, mock=args.mock, model=args.model)
+    response = answer_question(args.question, mock=args.mock, model=args.model, files=args.files, workspace=".")
     print(response.answer)
     if args.show_evidence and response.evidence:
         print()

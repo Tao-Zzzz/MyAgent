@@ -18,6 +18,16 @@ def solver(state: AgentState) -> dict[str, str | list[str]]:
             "logs": state["logs"] + ["solver: produced an evidence-backed draft answer"],
         }
 
+    if state["parsed_files"]:
+        file_summary = "; ".join(
+            f"{item.file_type} {item.summary}" for item in state["parsed_files"][:3]
+        )
+        draft_answer = f"Answer based on parsed files: {file_summary}"
+        return {
+            "draft_answer": draft_answer,
+            "logs": state["logs"] + ["solver: produced a file-backed draft answer"],
+        }
+
     successful_results = [
         result
         for result in state["tool_results"]

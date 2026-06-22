@@ -30,6 +30,8 @@ def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
     if web_call:
         calls.append(web_call)
 
+    calls.extend(_route_attachments(state))
+
     return {
         "tool_calls": calls,
         "logs": state["logs"] + [f"tool_router: selected {len(calls)} tool call(s)"],
@@ -86,3 +88,18 @@ def _route_web_search(question: str) -> ToolCall | None:
     if any(phrase in lowered for phrase in ("web search", "search web", "evidence", "source")):
         return ToolCall(name="web_search", args={"query": question})
     return None
+
+
+def _route_attachments(state: AgentState) -> list[ToolCall]:
+    calls: list[ToolCall] = []
+    for attachment in state["attachments"]:
+        path = attachment.path
+        lowered = path.lower()
+        args = {"path": path, "workspace": state["workspace"]}
+        if lowered.endswith(".txt"):
+            calls.append(ToolCall(name="read_text_file", args=args))
+        elif lowered.endswith(".csv"):
+            calls.append(ToolCall(name="read_csv_file", args=args))
+        elif lowered.endswith(".pdf"):
+            calls.append(ToolCall(name="pdf_extract_text", args=args))
+    return calls

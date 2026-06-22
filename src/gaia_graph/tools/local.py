@@ -9,6 +9,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 
 from gaia_graph.tools.base import ToolCall, ToolResult
+from gaia_graph.tools.files import parsed_file_to_data, pdf_extract_text, read_csv_file, read_text_file
 from gaia_graph.tools.web import mock_web_search, web_fetch
 
 
@@ -119,6 +120,44 @@ def execute_tool(call: ToolCall) -> ToolResult:
                 success=True,
                 output=result.snippet,
                 data=result.__dict__,
+            )
+        elif call.name == "read_text_file":
+            result = read_text_file(
+                path=str(call.args.get("path", "")),
+                workspace=_optional_string(call.args.get("workspace")),
+            )
+            return ToolResult(
+                name=call.name,
+                success=True,
+                output=f"{result.summary}: {result.content}",
+                data=parsed_file_to_data(result),
+            )
+        elif call.name == "read_csv_file":
+            result = read_csv_file(
+                path=str(call.args.get("path", "")),
+                workspace=_optional_string(call.args.get("workspace")),
+            )
+            return ToolResult(
+                name=call.name,
+                success=True,
+                output=result.summary,
+                data=parsed_file_to_data(result),
+            )
+        elif call.name == "summarize_table":
+            rows = int(call.args.get("rows", 0))
+            columns = int(call.args.get("columns", 0))
+            output = f"Table with {rows} data row(s) and {columns} column(s)"
+        elif call.name == "pdf_extract_text":
+            result = pdf_extract_text(
+                path=str(call.args.get("path", "")),
+                workspace=_optional_string(call.args.get("workspace")),
+            )
+            return ToolResult(
+                name=call.name,
+                success=False,
+                output="",
+                error=result.summary,
+                data=parsed_file_to_data(result),
             )
         else:
             raise ValueError(f"unknown tool: {call.name}")

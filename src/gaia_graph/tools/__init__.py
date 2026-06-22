@@ -1,6 +1,7 @@
 """Local tool registry."""
 
 from gaia_graph.tools.base import ToolCall, ToolResult
+from gaia_graph.tools.files import pdf_extract_text, read_csv_file, read_text_file, summarize_table
 from gaia_graph.tools.local import execute_tool
 from gaia_graph.tools.web import WebFetchResult, WebSearchResult, mock_web_search, web_fetch
 
@@ -11,5 +12,9 @@ __all__ = [
     "WebSearchResult",
     "execute_tool",
     "mock_web_search",
+    "pdf_extract_text",
+    "read_csv_file",
+    "read_text_file",
+    "summarize_table",
     "web_fetch",
 ]

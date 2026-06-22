@@ -6,11 +6,13 @@ import sys
 import pytest
 
 from gaia_graph.agent import answer_question
+from gaia_graph.attachments import Attachment
 from gaia_graph.graph import build_graph
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import initial_state
 from gaia_graph.tools import ToolCall
+from gaia_graph.tools.files import read_csv_file, read_text_file
 from gaia_graph.tools.web import extract_html_text
 
 
@@ -164,3 +166,66 @@ def test_cli_can_show_evidence() -> None:
     assert "Answer based on evidence" in result.stdout
     assert "Evidence:" in result.stdout
     assert "https://example.com/search" in result.stdout
+
+
+def test_text_attachment_is_parsed_and_used() -> None:
+    response = answer_question("Summarize the attached text file", files=["examples/hello.txt"])
+
+    assert response.parsed_files
+    assert response.parsed_files[0].file_type == "txt"
+    assert "Answer based on parsed files" in response.answer
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_csv_attachment_is_parsed_with_shape() -> None:
+    response = answer_question("Summarize the attached CSV", files=["examples/people.csv"])
+
+    assert response.parsed_files[0].file_type == "csv"
+    assert response.parsed_files[0].rows == 2
+    assert response.parsed_files[0].columns == 2
+    assert "2 data row(s) and 2 column(s)" in response.answer
+
+
+def test_file_tools_reject_paths_outside_workspace(tmp_path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret", encoding="utf-8")
+
+    state = initial_state(
+        "read file",
+        MockModelClient(),
+        attachments=[Attachment(path=str(outside))],
+        workspace=".",
+    )
+    routed = {**state, **tool_router(state)}
+    executed = {**routed, **tool_executor(routed)}
+
+    assert executed["tool_results"][0].success is False
+    assert "outside the allowed workspace" in executed["tool_results"][0].error
+
+
+def test_pdf_attachment_returns_clear_not_implemented_result(tmp_path) -> None:
+    pdf_path = tmp_path / "sample.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4")
+
+    state = initial_state(
+        "read pdf",
+        MockModelClient(),
+        attachments=[Attachment(path=str(pdf_path))],
+        workspace=str(tmp_path),
+    )
+    routed = {**state, **tool_router(state)}
+    executed = {**routed, **tool_executor(routed)}
+
+    assert executed["tool_results"][0].name == "pdf_extract_text"
+    assert executed["tool_results"][0].success is False
+    assert executed["tool_results"][0].error == "PDF text extraction is not implemented yet"
+
+
+def test_file_tool_helpers_read_txt_and_csv() -> None:
+    text = read_text_file("examples/hello.txt")
+    csv_file = read_csv_file("examples/people.csv")
+
+    assert text.file_type == "txt"
+    assert text.content == "hello\n"
+    assert csv_file.rows == 2
+    assert csv_file.columns == 2

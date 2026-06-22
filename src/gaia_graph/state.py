@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.evidence import Evidence
 from gaia_graph.models import ModelClient
 from gaia_graph.tools import ToolCall, ToolResult
@@ -22,9 +23,17 @@ class AgentState(TypedDict):
     tool_results: list[ToolResult]
     evidence: list[Evidence]
     verification: dict[str, object]
+    attachments: list[Attachment]
+    parsed_files: list[ParsedFile]
+    workspace: str | None
 
 
-def initial_state(question: str, model_client: ModelClient) -> AgentState:
+def initial_state(
+    question: str,
+    model_client: ModelClient,
+    attachments: list[Attachment] | None = None,
+    workspace: str | None = None,
+) -> AgentState:
     normalized_question = question.strip()
     if not normalized_question:
         raise ValueError("question must not be empty")
@@ -40,4 +49,7 @@ def initial_state(question: str, model_client: ModelClient) -> AgentState:
         "tool_results": [],
         "evidence": [],
         "verification": {},
+        "attachments": attachments or [],
+        "parsed_files": [],
+        "workspace": workspace,
     }

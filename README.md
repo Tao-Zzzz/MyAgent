@@ -10,9 +10,10 @@ This project currently includes an evidence-aware LangGraph flow:
 - a mockable model client abstraction
 - a structured local tool system
 - mock web search and structured evidence records
+- TXT/CSV attachment parsing with a PDF placeholder
 - tests that do not require an API key or network access
 
-Later stages can add tools, evidence tracking, verification loops, and local evals.
+Later stages can add verification loops, local evals, tracing, and stricter answer formatting.
 
 ## Install
 
@@ -48,6 +49,15 @@ Show evidence collected from web tools:
 python -m gaia_graph "Use web search evidence for LangGraph" --show-evidence
 ```
 
+Attach a local TXT or CSV file:
+
+```powershell
+python -m gaia_graph "Summarize the attached CSV" --file examples/people.csv
+python -m gaia_graph "Summarize the attached text file" --file examples/hello.txt
+```
+
+`--file` can be passed multiple times. File paths are limited to the configured workspace, so the agent does not read arbitrary files outside the project boundary.
+
 To use a real OpenAI-compatible model, copy `.env.example` to `.env`, fill in `OPENAI_API_KEY`, and run:
 
 ```powershell
@@ -65,6 +75,7 @@ python -m pytest
 ## LangGraph Concepts In This Project
 
 - State: `AgentState` in `src/gaia_graph/state.py`. It carries `question`, `plan`, `draft_answer`, `final_answer`, and `logs`.
+- Attachments: `Attachment` and `ParsedFile` in `src/gaia_graph/attachments.py` represent user-provided files and parsed file summaries.
 - Nodes: `planner`, `tool_router`, `tool_executor`, `researcher`, `solver`, `verifier`, and `formatter` in `src/gaia_graph/nodes/`. Each node reads state and returns updates.
 - Edges: `src/gaia_graph/graph.py` wires the fixed flow `START -> planner -> tool_router -> tool_executor -> researcher -> solver -> verifier -> formatter -> END`.
 - Model client: `src/gaia_graph/models.py` defines `ModelClient`, `MockModelClient`, and `OpenAIModelClient`. Nodes call the interface, not SDK details.
@@ -82,8 +93,22 @@ Current local tools:
 - `text_search`: finds a keyword in a given text
 - `web_search`: returns deterministic mock web results for tests and examples
 - `web_fetch`: fetches a URL and extracts title plus readable text
+- `read_text_file`: reads UTF-8 TXT files inside the workspace
+- `read_csv_file`: reads CSV files and reports row/column counts
+- `summarize_table`: returns a small table shape summary
+- `pdf_extract_text`: currently returns a clear not-implemented result
 
 The tool router uses deterministic rules for now. Tool calls and tool results are stored as structured data in state rather than being embedded in prompt text.
+
+## Attachment Handling
+
+The CLI accepts one or more `--file` arguments. The router selects a parser by file extension:
+
+- `.txt` -> `read_text_file`
+- `.csv` -> `read_csv_file`
+- `.pdf` -> `pdf_extract_text`
+
+Parsed TXT/CSV files are stored separately in `state["parsed_files"]`. The solver can produce a file-backed draft answer from those summaries, and the verifier checks that parsed file summaries are reflected in the answer. PDF support is intentionally a placeholder until a real PDF parser is added.
 
 ## Evidence-First Design
 
@@ -113,6 +138,7 @@ gaia_graph/
       graph.py
       models.py
       state.py
+      attachments.py
       nodes/
         __init__.py
         formatter.py
@@ -125,6 +151,7 @@ gaia_graph/
       tools/
         __init__.py
         base.py
+        files.py
         local.py
         web.py
   tests/
@@ -133,6 +160,4 @@ gaia_graph/
 
 ## Next Stage
 
-The next step is to add attachment parsing:
-
-TXT and CSV readers first, with a clear placeholder for PDF extraction.
+The next step is to add a verification loop with LangGraph conditional edges and a configurable maximum iteration count.
