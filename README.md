@@ -12,9 +12,10 @@ This project currently includes an evidence-aware LangGraph flow:
 - mock web search and structured evidence records
 - TXT/CSV attachment parsing with a PDF placeholder
 - a verifier retry loop built with LangGraph conditional edges
+- a small local GAIA-style eval runner
 - tests that do not require an API key or network access
 
-Later stages can add local evals, tracing, and stricter answer formatting.
+Later stages can add tracing and stricter answer formatting.
 
 ## Install
 
@@ -79,6 +80,14 @@ Do not commit real API keys.
 python -m pytest
 ```
 
+Run the local mini eval:
+
+```powershell
+python -m gaia_graph.eval evals/mini_gaia.jsonl --mock
+```
+
+The eval command prints accuracy, per-sample pass/fail status, expected answer, actual answer, failure reasons, and tool call count.
+
 ## LangGraph Concepts In This Project
 
 - State: `AgentState` in `src/gaia_graph/state.py`. It carries `question`, `plan`, `draft_answer`, `final_answer`, `logs`, `iteration`, `max_iterations`, `verifier_passed`, and `failure_reasons`.
@@ -137,6 +146,19 @@ flowchart TD
 
 `verifier` increments `iteration`, writes `verifier_passed`, and records `failure_reasons`. If verification still fails at `max_iterations`, `formatter` returns the best available answer plus the failure reasons.
 
+## Local Evals
+
+`evals/mini_gaia.jsonl` contains deterministic GAIA-style samples with:
+
+- `id`
+- `question`
+- `expected_answer`
+- `category`
+- `attachments`
+- `notes`
+
+The current mini eval covers simple math, date reasoning, text search, CSV/TXT attachments, and mock web evidence. Scoring uses normalized exact match: trim, lowercase, and collapse repeated whitespace.
+
 ## Evidence-First Design
 
 Web search and fetch results are converted into `Evidence` objects by the `researcher` node. Answers and evidence stay separate:
@@ -154,6 +176,8 @@ gaia_graph/
   pyproject.toml
   .env.example
   README.md
+  evals/
+    mini_gaia.jsonl
   examples/
   src/
     gaia_graph/
@@ -163,6 +187,7 @@ gaia_graph/
       cli.py
       config.py
       graph.py
+      eval.py
       models.py
       state.py
       attachments.py
@@ -187,4 +212,4 @@ gaia_graph/
 
 ## Next Stage
 
-The next step is to add a local GAIA-style eval set and an eval command.
+The next step is to add structured execution tracing and trace-file output.

@@ -7,6 +7,7 @@ import pytest
 
 from gaia_graph.agent import answer_question
 from gaia_graph.attachments import Attachment
+from gaia_graph.eval import load_samples, normalize_answer, run_eval
 from gaia_graph.graph import build_graph, run_graph
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
@@ -270,3 +271,36 @@ def test_cli_accepts_max_iterations() -> None:
     )
 
     assert "maximum iterations reached" in result.stdout
+
+
+def test_eval_normalizes_answers() -> None:
+    assert normalize_answer("  Answer   VALUE\n") == "answer value"
+
+
+def test_eval_loads_jsonl_samples() -> None:
+    samples = load_samples("evals/mini_gaia.jsonl")
+
+    assert len(samples) == 8
+    assert samples[0].id == "math-001"
+    assert samples[5].attachments == ["examples/people.csv"]
+
+
+def test_run_eval_reports_accuracy_and_results() -> None:
+    results, accuracy = run_eval("evals/mini_gaia.jsonl")
+
+    assert accuracy == 1.0
+    assert len(results) == 8
+    assert all(result.correct for result in results)
+    assert any(result.sample.category == "csv" for result in results)
+
+
+def test_eval_module_cli_runs_mini_gaia() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "gaia_graph.eval", "evals/mini_gaia.jsonl", "--mock"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "accuracy: 100.00% (8/8)" in result.stdout
+    assert "PASS math-001" in result.stdout
