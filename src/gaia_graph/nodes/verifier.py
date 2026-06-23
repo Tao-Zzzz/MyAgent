@@ -7,9 +7,10 @@ from typing import Any
 from gaia_graph.state import AgentState
 
 
-def verifier(state: AgentState) -> dict[str, dict[str, Any] | list[str]]:
+def verifier(state: AgentState) -> dict[str, bool | int | dict[str, Any] | list[str]]:
     """Run lightweight checks over the draft answer and tool results."""
 
+    next_iteration = state["iteration"] + 1
     evidence_tools = {"web_search", "web_fetch"}
     file_tools = {"read_text_file", "read_csv_file", "summarize_table", "pdf_extract_text"}
     errors = [result for result in state["tool_results"] if not result.success]
@@ -60,8 +61,13 @@ def verifier(state: AgentState) -> dict[str, dict[str, Any] | list[str]]:
         reasons.append("missing parsed files")
     if missing_file_usage:
         reasons.append("draft answer did not include parsed file summary")
+    if not passed and next_iteration >= state["max_iterations"]:
+        reasons.append("maximum iterations reached")
 
     return {
         "verification": {"passed": passed, "reasons": reasons},
+        "verifier_passed": passed,
+        "failure_reasons": reasons,
+        "iteration": next_iteration,
         "logs": state["logs"] + [f"verifier: {'passed' if passed else 'failed'}"],
     }

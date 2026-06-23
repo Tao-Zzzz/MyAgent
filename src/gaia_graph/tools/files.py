@@ -73,12 +73,12 @@ def parsed_file_to_data(parsed: ParsedFile) -> dict[str, Any]:
 
 
 def _resolve_allowed_path(path: str, workspace: str | None = None) -> Path:
+    root = (Path(workspace) if workspace else _project_root()).absolute()
     requested = Path(path).expanduser()
     if not requested.is_absolute():
-        requested = Path.cwd() / requested
+        requested = root / requested
     resolved = requested.absolute()
 
-    root = (Path(workspace) if workspace else Path.cwd()).absolute()
     examples = root / "examples"
     if not (_is_relative_to(resolved, root) or _is_relative_to(resolved, examples)):
         raise ValueError("file path is outside the allowed workspace")
@@ -93,6 +93,10 @@ def _is_relative_to(path: Path, base: Path) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _project_root() -> Path:
+    return Path(__file__).absolute().parents[3]
 
 
 def _preview_rows(rows: list[list[str]], limit: int = 3) -> str:

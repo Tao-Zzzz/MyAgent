@@ -23,6 +23,10 @@ class AgentResponse:
     evidence: list[Evidence]
     attachments: list[Attachment]
     parsed_files: list[ParsedFile]
+    iteration: int
+    max_iterations: int
+    verifier_passed: bool
+    failure_reasons: list[str]
 
 
 def answer_question(
@@ -33,6 +37,7 @@ def answer_question(
     model: str | None = None,
     files: list[str] | None = None,
     workspace: str | None = None,
+    max_iterations: int = 2,
 ) -> AgentResponse:
     """Run the LangGraph workflow and return the final answer."""
 
@@ -44,6 +49,7 @@ def answer_question(
         model=model,
         attachments=attachments,
         workspace=workspace,
+        max_iterations=max_iterations,
     )
     return AgentResponse(
         question=state["question"],
@@ -55,4 +61,8 @@ def answer_question(
         evidence=state["evidence"],
         attachments=state["attachments"],
         parsed_files=state["parsed_files"],
+        iteration=state["iteration"],
+        max_iterations=state["max_iterations"],
+        verifier_passed=state["verifier_passed"],
+        failure_reasons=state["failure_reasons"],
     )

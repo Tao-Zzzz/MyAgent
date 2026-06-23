@@ -38,6 +38,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print collected evidence summaries after the answer.",
     )
+    parser.add_argument(
+        "--max-iterations",
+        type=int,
+        default=2,
+        help="Maximum verifier retry iterations before formatting a failed answer.",
+    )
     return parser
 
 
@@ -45,7 +51,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    response = answer_question(args.question, mock=args.mock, model=args.model, files=args.files, workspace=".")
+    response = answer_question(
+        args.question,
+        mock=args.mock,
+        model=args.model,
+        files=args.files,
+        workspace=".",
+        max_iterations=args.max_iterations,
+    )
     print(response.answer)
     if args.show_evidence and response.evidence:
         print()

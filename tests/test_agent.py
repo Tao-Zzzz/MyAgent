@@ -7,7 +7,7 @@ import pytest
 
 from gaia_graph.agent import answer_question
 from gaia_graph.attachments import Attachment
-from gaia_graph.graph import build_graph
+from gaia_graph.graph import build_graph, run_graph
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import initial_state
@@ -33,6 +33,8 @@ def test_answer_question_returns_placeholder_answer() -> None:
         "formatter: wrote final_answer",
     ]
     assert response.verification == {"passed": True, "reasons": []}
+    assert response.iteration == 1
+    assert response.verifier_passed is True
 
 
 def test_answer_question_rejects_empty_question() -> None:
@@ -78,6 +80,8 @@ def test_nodes_update_expected_state_fields() -> None:
     assert researched["evidence"] == []
     assert solved["draft_answer"] == "Draft answer for: hello"
     assert verified["verification"] == {"passed": True, "reasons": []}
+    assert verified["iteration"] == 1
+    assert verified["verifier_passed"] is True
     assert formatted["final_answer"] == "Draft answer for: hello"
 
 
@@ -229,3 +233,40 @@ def test_file_tool_helpers_read_txt_and_csv() -> None:
     assert text.content == "hello\n"
     assert csv_file.rows == 2
     assert csv_file.columns == 2
+
+
+def test_verifier_failure_retries_until_max_iterations() -> None:
+    result = run_graph("What is 1 / 0?", max_iterations=2)
+
+    assert result["iteration"] == 2
+    assert result["verifier_passed"] is False
+    assert "maximum iterations reached" in result["failure_reasons"]
+    assert result["logs"].count("verifier: failed") == 2
+    assert "Verification failed" in result["final_answer"]
+
+
+def test_verifier_can_stop_after_one_failed_iteration() -> None:
+    result = run_graph("What is 1 / 0?", max_iterations=1)
+
+    assert result["iteration"] == 1
+    assert result["verifier_passed"] is False
+    assert result["failure_reasons"][-1] == "maximum iterations reached"
+    assert result["logs"].count("tool_router: selected 1 tool call(s)") == 1
+
+
+def test_cli_accepts_max_iterations() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "gaia_graph",
+            "What is 1 / 0?",
+            "--max-iterations",
+            "1",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "maximum iterations reached" in result.stdout

@@ -26,6 +26,10 @@ class AgentState(TypedDict):
     attachments: list[Attachment]
     parsed_files: list[ParsedFile]
     workspace: str | None
+    iteration: int
+    max_iterations: int
+    verifier_passed: bool
+    failure_reasons: list[str]
 
 
 def initial_state(
@@ -33,10 +37,13 @@ def initial_state(
     model_client: ModelClient,
     attachments: list[Attachment] | None = None,
     workspace: str | None = None,
+    max_iterations: int = 2,
 ) -> AgentState:
     normalized_question = question.strip()
     if not normalized_question:
         raise ValueError("question must not be empty")
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be at least 1")
 
     return {
         "question": normalized_question,
@@ -52,4 +59,8 @@ def initial_state(
         "attachments": attachments or [],
         "parsed_files": [],
         "workspace": workspace,
+        "iteration": 0,
+        "max_iterations": max_iterations,
+        "verifier_passed": False,
+        "failure_reasons": [],
     }

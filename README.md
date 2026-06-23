@@ -11,9 +11,10 @@ This project currently includes an evidence-aware LangGraph flow:
 - a structured local tool system
 - mock web search and structured evidence records
 - TXT/CSV attachment parsing with a PDF placeholder
+- a verifier retry loop built with LangGraph conditional edges
 - tests that do not require an API key or network access
 
-Later stages can add verification loops, local evals, tracing, and stricter answer formatting.
+Later stages can add local evals, tracing, and stricter answer formatting.
 
 ## Install
 
@@ -41,6 +42,12 @@ Mock mode is the default. You can also be explicit:
 
 ```powershell
 python -m gaia_graph "hello" --mock
+```
+
+Limit verifier retries:
+
+```powershell
+python -m gaia_graph "What is 1 / 0?" --max-iterations 1
 ```
 
 Show evidence collected from web tools:
@@ -74,10 +81,10 @@ python -m pytest
 
 ## LangGraph Concepts In This Project
 
-- State: `AgentState` in `src/gaia_graph/state.py`. It carries `question`, `plan`, `draft_answer`, `final_answer`, and `logs`.
+- State: `AgentState` in `src/gaia_graph/state.py`. It carries `question`, `plan`, `draft_answer`, `final_answer`, `logs`, `iteration`, `max_iterations`, `verifier_passed`, and `failure_reasons`.
 - Attachments: `Attachment` and `ParsedFile` in `src/gaia_graph/attachments.py` represent user-provided files and parsed file summaries.
 - Nodes: `planner`, `tool_router`, `tool_executor`, `researcher`, `solver`, `verifier`, and `formatter` in `src/gaia_graph/nodes/`. Each node reads state and returns updates.
-- Edges: `src/gaia_graph/graph.py` wires the fixed flow `START -> planner -> tool_router -> tool_executor -> researcher -> solver -> verifier -> formatter -> END`.
+- Edges: `src/gaia_graph/graph.py` wires `START -> planner -> tool_router -> tool_executor -> researcher -> solver -> verifier`, then a conditional edge sends passing runs to `formatter` and failing runs back to `tool_router` until `max_iterations` is reached.
 - Model client: `src/gaia_graph/models.py` defines `ModelClient`, `MockModelClient`, and `OpenAIModelClient`. Nodes call the interface, not SDK details.
 - Tools: `src/gaia_graph/tools/` defines `ToolCall`, `ToolResult`, and local tools for math, date handling, and text search.
 - Evidence: `src/gaia_graph/evidence.py` defines source-backed snippets with `source_type`, `url` or `source_id`, `title`, `snippet`, and `retrieved_at`.
@@ -109,6 +116,26 @@ The CLI accepts one or more `--file` arguments. The router selects a parser by f
 - `.pdf` -> `pdf_extract_text`
 
 Parsed TXT/CSV files are stored separately in `state["parsed_files"]`. The solver can produce a file-backed draft answer from those summaries, and the verifier checks that parsed file summaries are reflected in the answer. PDF support is intentionally a placeholder until a real PDF parser is added.
+
+## Verification Loop
+
+The graph uses a LangGraph conditional edge after `verifier`:
+
+```mermaid
+flowchart TD
+    START --> planner
+    planner --> tool_router
+    tool_router --> tool_executor
+    tool_executor --> researcher
+    researcher --> solver
+    solver --> verifier
+    verifier -- passed --> formatter
+    verifier -- failed and below max_iterations --> tool_router
+    verifier -- failed at max_iterations --> formatter
+    formatter --> END
+```
+
+`verifier` increments `iteration`, writes `verifier_passed`, and records `failure_reasons`. If verification still fails at `max_iterations`, `formatter` returns the best available answer plus the failure reasons.
 
 ## Evidence-First Design
 
@@ -160,4 +187,4 @@ gaia_graph/
 
 ## Next Stage
 
-The next step is to add a verification loop with LangGraph conditional edges and a configurable maximum iteration count.
+The next step is to add a local GAIA-style eval set and an eval command.
