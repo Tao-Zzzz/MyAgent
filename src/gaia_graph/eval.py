@@ -29,6 +29,7 @@ class EvalResult:
     correct: bool
     failure_reasons: list[str]
     tool_call_count: int
+    iteration_count: int
 
 
 def normalize_answer(value: str) -> str:
@@ -85,6 +86,7 @@ def run_eval(
                 correct=correct,
                 failure_reasons=failure_reasons,
                 tool_call_count=tool_call_count,
+                iteration_count=response.iteration,
             )
         )
     accuracy = _accuracy(results)
@@ -110,11 +112,14 @@ def main(argv: list[str] | None = None) -> int:
         max_iterations=args.max_iterations,
     )
     print(f"accuracy: {accuracy:.2%} ({sum(result.correct for result in results)}/{len(results)})")
+    print(f"average_iterations: {_average_iterations(results):.2f}")
+    print(f"average_tool_call_count: {_average_tool_call_count(results):.2f}")
     for result in results:
         status = "PASS" if result.correct else "FAIL"
         print(f"{status} {result.sample.id} [{result.sample.category}]")
         print(f"  expected: {result.sample.expected_answer}")
         print(f"  actual:   {result.actual_answer}")
+        print(f"  iteration_count: {result.iteration_count}")
         print(f"  tool_call_count: {result.tool_call_count}")
         if result.failure_reasons:
             print(f"  failure_reasons: {'; '.join(result.failure_reasons)}")
@@ -143,6 +148,18 @@ def _accuracy(results: list[EvalResult]) -> float:
     if not results:
         return 0.0
     return sum(1 for result in results if result.correct) / len(results)
+
+
+def _average_iterations(results: list[EvalResult]) -> float:
+    if not results:
+        return 0.0
+    return sum(result.iteration_count for result in results) / len(results)
+
+
+def _average_tool_call_count(results: list[EvalResult]) -> float:
+    if not results:
+        return 0.0
+    return sum(result.tool_call_count for result in results) / len(results)
 
 
 def _resolve_eval_path(path: str | Path) -> Path:

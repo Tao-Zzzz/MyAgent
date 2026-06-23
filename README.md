@@ -13,9 +13,10 @@ This project currently includes an evidence-aware LangGraph flow:
 - TXT/CSV attachment parsing with a PDF placeholder
 - a verifier retry loop built with LangGraph conditional edges
 - a small local GAIA-style eval runner
+- structured execution tracing with optional JSON output
 - tests that do not require an API key or network access
 
-Later stages can add tracing and stricter answer formatting.
+Later stages can add stricter answer formatting.
 
 ## Install
 
@@ -49,6 +50,13 @@ Limit verifier retries:
 
 ```powershell
 python -m gaia_graph "What is 1 / 0?" --max-iterations 1
+```
+
+Print or write a structured trace:
+
+```powershell
+python -m gaia_graph "What is 2 + 3 * 4?" --trace
+python -m gaia_graph "What is 2 + 3 * 4?" --trace-file traces/math.json
 ```
 
 Show evidence collected from web tools:
@@ -86,7 +94,7 @@ Run the local mini eval:
 python -m gaia_graph.eval evals/mini_gaia.jsonl --mock
 ```
 
-The eval command prints accuracy, per-sample pass/fail status, expected answer, actual answer, failure reasons, and tool call count.
+The eval command prints accuracy, average iterations, average tool call count, per-sample pass/fail status, expected answer, actual answer, failure reasons, and tool call count.
 
 ## LangGraph Concepts In This Project
 
@@ -97,6 +105,7 @@ The eval command prints accuracy, per-sample pass/fail status, expected answer, 
 - Model client: `src/gaia_graph/models.py` defines `ModelClient`, `MockModelClient`, and `OpenAIModelClient`. Nodes call the interface, not SDK details.
 - Tools: `src/gaia_graph/tools/` defines `ToolCall`, `ToolResult`, and local tools for math, date handling, and text search.
 - Evidence: `src/gaia_graph/evidence.py` defines source-backed snippets with `source_type`, `url` or `source_id`, `title`, `snippet`, and `retrieved_at`.
+- Tracing: `src/gaia_graph/tracing.py` defines `TraceEvent` records with `node`, `event_type`, `message`, `timestamp`, and `data`.
 
 Tests use `MockModelClient`, so they do not require network access or a real API key.
 
@@ -146,6 +155,16 @@ flowchart TD
 
 `verifier` increments `iteration`, writes `verifier_passed`, and records `failure_reasons`. If verification still fails at `max_iterations`, `formatter` returns the best available answer plus the failure reasons.
 
+## Tracing
+
+Enable tracing with `--trace` or `--trace-file`. The graph records structured JSON events for:
+
+- node entry
+- node exit
+- tool calls, including tool name, argument summary, success flag, elapsed milliseconds, and error
+
+Trace data is stored in `state["trace"]` and returned on `AgentResponse.trace`, so tests and future tooling can inspect the full execution path without scraping console logs.
+
 ## Local Evals
 
 `evals/mini_gaia.jsonl` contains deterministic GAIA-style samples with:
@@ -190,6 +209,7 @@ gaia_graph/
       eval.py
       models.py
       state.py
+      tracing.py
       attachments.py
       nodes/
         __init__.py
@@ -212,4 +232,4 @@ gaia_graph/
 
 ## Next Stage
 
-The next step is to add structured execution tracing and trace-file output.
+The next step is to strengthen answer formatting for exact-match output modes.

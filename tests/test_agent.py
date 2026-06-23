@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import json
 
 import pytest
 
@@ -15,6 +16,7 @@ from gaia_graph.state import initial_state
 from gaia_graph.tools import ToolCall
 from gaia_graph.tools.files import read_csv_file, read_text_file
 from gaia_graph.tools.web import extract_html_text
+from gaia_graph.tracing import trace_to_json
 
 
 def test_answer_question_returns_placeholder_answer() -> None:
@@ -303,4 +305,64 @@ def test_eval_module_cli_runs_mini_gaia() -> None:
     )
 
     assert "accuracy: 100.00% (8/8)" in result.stdout
+    assert "average_iterations: 1.00" in result.stdout
+    assert "average_tool_call_count: 1.00" in result.stdout
     assert "PASS math-001" in result.stdout
+
+
+def test_trace_records_node_and_tool_events() -> None:
+    response = answer_question("What is 2 + 3 * 4?", trace=True)
+
+    event_types = [event.event_type for event in response.trace]
+    assert "enter" in event_types
+    assert "exit" in event_types
+    assert "tool_call" in event_types
+    assert any(event.node == "planner" and event.event_type == "enter" for event in response.trace)
+    assert any(
+        event.node == "tool_executor"
+        and event.event_type == "tool_call"
+        and event.data["tool"] == "calculator"
+        and event.data["success"] is True
+        for event in response.trace
+    )
+
+
+def test_trace_to_json_is_structured() -> None:
+    response = answer_question("hello", trace=True)
+    data = json.loads(trace_to_json(response.trace))
+
+    assert isinstance(data, list)
+    assert data[0]["node"] == "planner"
+    assert data[0]["event_type"] == "enter"
+
+
+def test_cli_trace_file_writes_json(tmp_path) -> None:
+    trace_file = tmp_path / "trace.json"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "gaia_graph",
+            "What is 2 + 3 * 4?",
+            "--trace-file",
+            str(trace_file),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    data = json.loads(trace_file.read_text(encoding="utf-8"))
+    assert any(event["event_type"] == "tool_call" for event in data)
+
+
+def test_cli_trace_prints_json() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "gaia_graph", "hello", "--trace"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "Trace:" in result.stdout
+    assert '"event_type": "enter"' in result.stdout

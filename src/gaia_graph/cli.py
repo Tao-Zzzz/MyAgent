@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 
 from gaia_graph.agent import answer_question
+from gaia_graph.tracing import trace_to_json, write_trace_file
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,6 +45,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="Maximum verifier retry iterations before formatting a failed answer.",
     )
+    parser.add_argument(
+        "--trace",
+        action="store_true",
+        help="Print structured execution trace JSON after the answer.",
+    )
+    parser.add_argument(
+        "--trace-file",
+        help="Write structured execution trace JSON to this path.",
+    )
     return parser
 
 
@@ -58,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         files=args.files,
         workspace=".",
         max_iterations=args.max_iterations,
+        trace=args.trace or bool(args.trace_file),
     )
     print(response.answer)
     if args.show_evidence and response.evidence:
@@ -67,4 +78,10 @@ def main(argv: list[str] | None = None) -> int:
             reference = item.reference or "unknown source"
             print(f"{index}. {item.title} ({reference})")
             print(f"   {item.snippet}")
+    if args.trace:
+        print()
+        print("Trace:")
+        print(trace_to_json(response.trace))
+    if args.trace_file:
+        write_trace_file(args.trace_file, response.trace)
     return 0

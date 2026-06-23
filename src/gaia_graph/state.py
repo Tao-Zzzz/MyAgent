@@ -8,6 +8,7 @@ from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.evidence import Evidence
 from gaia_graph.models import ModelClient
 from gaia_graph.tools import ToolCall, ToolResult
+from gaia_graph.tracing import TraceEvent
 
 
 class AgentState(TypedDict):
@@ -30,6 +31,8 @@ class AgentState(TypedDict):
     max_iterations: int
     verifier_passed: bool
     failure_reasons: list[str]
+    trace_enabled: bool
+    trace: list[TraceEvent]
 
 
 def initial_state(
@@ -38,6 +41,7 @@ def initial_state(
     attachments: list[Attachment] | None = None,
     workspace: str | None = None,
     max_iterations: int = 2,
+    trace_enabled: bool = False,
 ) -> AgentState:
     normalized_question = question.strip()
     if not normalized_question:
@@ -63,4 +67,6 @@ def initial_state(
         "max_iterations": max_iterations,
         "verifier_passed": False,
         "failure_reasons": [],
+        "trace_enabled": trace_enabled,
+        "trace": [],
     }

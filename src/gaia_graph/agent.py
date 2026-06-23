@@ -8,6 +8,7 @@ from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.evidence import Evidence
 from gaia_graph.graph import run_graph
 from gaia_graph.models import ModelClient
+from gaia_graph.tracing import TraceEvent
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class AgentResponse:
     max_iterations: int
     verifier_passed: bool
     failure_reasons: list[str]
+    trace: list[TraceEvent]
 
 
 def answer_question(
@@ -38,6 +40,7 @@ def answer_question(
     files: list[str] | None = None,
     workspace: str | None = None,
     max_iterations: int = 2,
+    trace: bool = False,
 ) -> AgentResponse:
     """Run the LangGraph workflow and return the final answer."""
 
@@ -50,6 +53,7 @@ def answer_question(
         attachments=attachments,
         workspace=workspace,
         max_iterations=max_iterations,
+        trace_enabled=trace,
     )
     return AgentResponse(
         question=state["question"],
@@ -65,4 +69,5 @@ def answer_question(
         max_iterations=state["max_iterations"],
         verifier_passed=state["verifier_passed"],
         failure_reasons=state["failure_reasons"],
+        trace=state["trace"],
     )
