@@ -55,6 +55,7 @@ def run_graph(
     workspace: str | None = None,
     max_iterations: int = 2,
     trace_enabled: bool = False,
+    output_mode: str = "concise",
 ) -> AgentState:
     """Run the compiled graph for one question."""
 
@@ -68,6 +69,7 @@ def run_graph(
             workspace,
             max_iterations=max_iterations,
             trace_enabled=trace_enabled,
+            output_mode=output_mode,
         )
     )
     return AgentState(**result)

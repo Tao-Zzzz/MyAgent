@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+from gaia_graph.answer import Answer, build_answer, render_answer
 from gaia_graph.state import AgentState
 
 
-def formatter(state: AgentState) -> dict[str, str | list[str]]:
-    """Format the draft answer into the final answer field."""
+def formatter(state: AgentState) -> dict[str, Answer | str | list[str]]:
+    """Format the draft answer into a structured Answer object."""
 
-    final_answer = state["draft_answer"] or f"No answer could be produced for: {state['question']}"
-    if state["verification"] and not state["verification"].get("passed", False):
-        reasons = state["verification"].get("reasons", [])
-        if reasons:
-            final_answer = f"{final_answer} | Verification failed: {'; '.join(str(reason) for reason in reasons)}"
+    answer = build_answer(
+        question=state["question"],
+        draft_answer=state["draft_answer"],
+        verifier_passed=state["verifier_passed"],
+        failure_reasons=state["failure_reasons"],
+        tool_calls=state["tool_calls"],
+        tool_results=state["tool_results"],
+        evidence=state["evidence"],
+    )
     return {
-        "final_answer": final_answer,
+        "answer": answer,
+        "final_answer": render_answer(answer, state["output_mode"]),
         "logs": state["logs"] + ["formatter: wrote final_answer"],
     }

@@ -14,9 +14,10 @@ This project currently includes an evidence-aware LangGraph flow:
 - a verifier retry loop built with LangGraph conditional edges
 - a small local GAIA-style eval runner
 - structured execution tracing with optional JSON output
+- structured exact-match answer formatting with concise, full, and JSON modes
 - tests that do not require an API key or network access
 
-Later stages can add stricter answer formatting.
+Later stages can add deeper GAIA-style tool capabilities.
 
 ## Install
 
@@ -65,6 +66,16 @@ Show evidence collected from web tools:
 python -m gaia_graph "Use web search evidence for LangGraph" --show-evidence
 ```
 
+Choose the final answer rendering mode:
+
+```powershell
+python -m gaia_graph "What is 2 + 3 * 4?" --output concise
+python -m gaia_graph "What is 2 + 3 * 4?" --output full
+python -m gaia_graph "What is 2 + 3 * 4?" --output json
+```
+
+`concise` prints only the normalized answer value, which is the safest mode for exact-match evals. `full` prints the value plus explanation, confidence, evidence ids, and failure reasons. `json` prints the structured answer object.
+
 Attach a local TXT or CSV file:
 
 ```powershell
@@ -105,6 +116,7 @@ The eval command prints accuracy, average iterations, average tool call count, p
 - Model client: `src/gaia_graph/models.py` defines `ModelClient`, `MockModelClient`, and `OpenAIModelClient`. Nodes call the interface, not SDK details.
 - Tools: `src/gaia_graph/tools/` defines `ToolCall`, `ToolResult`, and local tools for math, date handling, and text search.
 - Evidence: `src/gaia_graph/evidence.py` defines source-backed snippets with `source_type`, `url` or `source_id`, `title`, `snippet`, and `retrieved_at`.
+- Answer formatting: `src/gaia_graph/answer.py` defines `Answer` with `value`, `confidence`, `unit`, `explanation`, `evidence_ids`, and `failure_reasons`. The formatter writes this object and renders the requested output mode.
 - Tracing: `src/gaia_graph/tracing.py` defines `TraceEvent` records with `node`, `event_type`, `message`, `timestamp`, and `data`.
 
 Tests use `MockModelClient`, so they do not require network access or a real API key.
@@ -178,6 +190,21 @@ Trace data is stored in `state["trace"]` and returned on `AgentResponse.trace`, 
 
 The current mini eval covers simple math, date reasoning, text search, CSV/TXT attachments, and mock web evidence. Scoring uses normalized exact match: trim, lowercase, and collapse repeated whitespace.
 
+## Exact-Match Answer Formatting
+
+GAIA-style tasks are often graded by exact match, so the project separates the answer value from explanatory text. The formatter produces an `Answer` object:
+
+- `value`: normalized concise answer used by evals
+- `confidence`: lightweight confidence score from verifier status
+- `unit`: inferred unit for simple date-difference answers
+- `explanation`: the draft answer with supporting context
+- `evidence_ids`: URLs or source ids for evidence-backed answers
+- `failure_reasons`: verifier failure reasons when the graph cannot pass
+
+Normalization currently removes extra whitespace, converts whole-date strings such as `January 1, 2024` to `2024-01-01`, removes numeric thousands separators, and converts integer-like decimals such as `2.0` to `2`.
+
+The eval runner compares `Answer.value`, not the full explanation, so adding helpful debugging context does not break exact-match scoring.
+
 ## Evidence-First Design
 
 Web search and fetch results are converted into `Evidence` objects by the `researcher` node. Answers and evidence stay separate:
@@ -207,6 +234,7 @@ gaia_graph/
       config.py
       graph.py
       eval.py
+      answer.py
       models.py
       state.py
       tracing.py

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from gaia_graph.answer import Answer
 from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.evidence import Evidence
 from gaia_graph.graph import run_graph
@@ -17,6 +18,7 @@ class AgentResponse:
 
     question: str
     answer: str
+    answer_object: Answer
     plan: str
     draft_answer: str
     logs: list[str]
@@ -41,6 +43,7 @@ def answer_question(
     workspace: str | None = None,
     max_iterations: int = 2,
     trace: bool = False,
+    output: str = "concise",
 ) -> AgentResponse:
     """Run the LangGraph workflow and return the final answer."""
 
@@ -54,10 +57,12 @@ def answer_question(
         workspace=workspace,
         max_iterations=max_iterations,
         trace_enabled=trace,
+        output_mode=output,
     )
     return AgentResponse(
         question=state["question"],
         answer=state["final_answer"],
+        answer_object=state["answer"],
         plan=state["plan"],
         draft_answer=state["draft_answer"],
         logs=state["logs"],

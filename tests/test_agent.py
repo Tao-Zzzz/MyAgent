@@ -7,6 +7,7 @@ import json
 import pytest
 
 from gaia_graph.agent import answer_question
+from gaia_graph.answer import normalize_answer_value
 from gaia_graph.attachments import Attachment
 from gaia_graph.eval import load_samples, normalize_answer, run_eval
 from gaia_graph.graph import build_graph, run_graph
@@ -24,6 +25,8 @@ def test_answer_question_returns_placeholder_answer() -> None:
 
     assert response.question == "hello"
     assert response.answer == "Draft answer for: hello"
+    assert response.answer_object.value == "Draft answer for: hello"
+    assert response.answer_object.confidence == 0.9
     assert response.plan.startswith("Understand the question")
     assert response.draft_answer == "Draft answer for: hello"
     assert response.logs == [
@@ -86,6 +89,7 @@ def test_nodes_update_expected_state_fields() -> None:
     assert verified["iteration"] == 1
     assert verified["verifier_passed"] is True
     assert formatted["final_answer"] == "Draft answer for: hello"
+    assert formatted["answer"].value == "Draft answer for: hello"
 
 
 def test_mock_model_client_can_be_selected_with_model_name() -> None:
@@ -106,7 +110,8 @@ def test_math_question_routes_to_calculator_and_uses_result() -> None:
     response = answer_question("What is 2 + 3 * 4?")
 
     assert [call.name for call in initial_state("x", MockModelClient())["tool_calls"]] == []
-    assert "calculator=14" in response.answer
+    assert response.answer == "14"
+    assert response.answer_object.explanation == "Answer based on tool results: calculator=14"
     assert response.verification == {"passed": True, "reasons": []}
 
 
@@ -133,7 +138,8 @@ def test_tool_errors_do_not_crash_program() -> None:
     formatted = {**verified, **formatter(verified)}
 
     assert executed["tool_results"][0].success is False
-    assert "Verification failed" in formatted["final_answer"]
+    assert formatted["answer"].failure_reasons
+    assert "calculator:" in formatted["answer"].failure_reasons[0]
 
 
 def test_web_search_creates_evidence_and_uses_it_in_answer() -> None:
@@ -142,7 +148,8 @@ def test_web_search_creates_evidence_and_uses_it_in_answer() -> None:
     assert response.evidence
     assert response.evidence[0].source_type == "web_search"
     assert response.evidence[0].reference.startswith("https://example.com/search")
-    assert "Answer based on evidence" in response.answer
+    assert response.answer == "Mock evidence snippet about Use web search evidence for LangGraph."
+    assert response.answer_object.evidence_ids[0].startswith("https://example.com/search")
     assert response.verification == {"passed": True, "reasons": []}
 
 
@@ -170,7 +177,7 @@ def test_cli_can_show_evidence() -> None:
         text=True,
     )
 
-    assert "Answer based on evidence" in result.stdout
+    assert "Mock evidence snippet about Use web search evidence for LangGraph." in result.stdout
     assert "Evidence:" in result.stdout
     assert "https://example.com/search" in result.stdout
 
@@ -180,7 +187,7 @@ def test_text_attachment_is_parsed_and_used() -> None:
 
     assert response.parsed_files
     assert response.parsed_files[0].file_type == "txt"
-    assert "Answer based on parsed files" in response.answer
+    assert response.answer == "Text file with 6 characters"
     assert response.verification == {"passed": True, "reasons": []}
 
 
@@ -190,7 +197,7 @@ def test_csv_attachment_is_parsed_with_shape() -> None:
     assert response.parsed_files[0].file_type == "csv"
     assert response.parsed_files[0].rows == 2
     assert response.parsed_files[0].columns == 2
-    assert "2 data row(s) and 2 column(s)" in response.answer
+    assert response.answer == "CSV file with 2 data row(s) and 2 column(s)"
 
 
 def test_file_tools_reject_paths_outside_workspace(tmp_path) -> None:
@@ -245,7 +252,7 @@ def test_verifier_failure_retries_until_max_iterations() -> None:
     assert result["verifier_passed"] is False
     assert "maximum iterations reached" in result["failure_reasons"]
     assert result["logs"].count("verifier: failed") == 2
-    assert "Verification failed" in result["final_answer"]
+    assert "maximum iterations reached" in result["answer"].failure_reasons
 
 
 def test_verifier_can_stop_after_one_failed_iteration() -> None:
@@ -266,6 +273,8 @@ def test_cli_accepts_max_iterations() -> None:
             "What is 1 / 0?",
             "--max-iterations",
             "1",
+            "--output",
+            "full",
         ],
         check=True,
         capture_output=True,
@@ -277,6 +286,19 @@ def test_cli_accepts_max_iterations() -> None:
 
 def test_eval_normalizes_answers() -> None:
     assert normalize_answer("  Answer   VALUE\n") == "answer value"
+    assert normalize_answer_value("1,234.0") == "1234"
+    assert normalize_answer_value("January 1, 2024") == "2024-01-01"
+
+
+def test_full_and_json_output_include_structured_answer_fields() -> None:
+    full = answer_question("Use web search evidence for LangGraph", output="full")
+    json_response = answer_question("Use web search evidence for LangGraph", output="json")
+    data = json.loads(json_response.answer)
+
+    assert "Answer: Mock evidence snippet" in full.answer
+    assert "Evidence IDs: https://example.com/search" in full.answer
+    assert data["value"] == "Mock evidence snippet about Use web search evidence for LangGraph."
+    assert data["evidence_ids"][0].startswith("https://example.com/search")
 
 
 def test_eval_loads_jsonl_samples() -> None:

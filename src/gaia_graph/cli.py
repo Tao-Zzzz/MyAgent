@@ -54,6 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--trace-file",
         help="Write structured execution trace JSON to this path.",
     )
+    parser.add_argument(
+        "--output",
+        choices=("concise", "full", "json"),
+        default="concise",
+        help="Choose final answer rendering mode.",
+    )
     return parser
 
 
@@ -69,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         workspace=".",
         max_iterations=args.max_iterations,
         trace=args.trace or bool(args.trace_file),
+        output=args.output,
     )
     print(response.answer)
     if args.show_evidence and response.evidence:

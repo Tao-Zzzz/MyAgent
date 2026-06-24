@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from gaia_graph.agent import answer_question
+from gaia_graph.answer import normalize_for_exact_match
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ class EvalResult:
 def normalize_answer(value: str) -> str:
     """Normalize strings for simple exact-match scoring."""
 
-    return re.sub(r"\s+", " ", value.strip().lower())
+    return normalize_for_exact_match(value)
 
 
 def load_samples(path: str | Path) -> list[EvalSample]:
@@ -75,14 +75,16 @@ def run_eval(
             files=sample.attachments,
             workspace=active_workspace,
             max_iterations=max_iterations,
+            output="concise",
         )
-        correct = normalize_answer(response.answer) == normalize_answer(sample.expected_answer)
+        actual_value = response.answer_object.value
+        correct = normalize_answer(actual_value) == normalize_answer(sample.expected_answer)
         tool_call_count = sum(1 for log in response.logs if log.startswith("tool_executor:"))
         failure_reasons = [] if correct else response.failure_reasons or ["exact match failed"]
         results.append(
             EvalResult(
                 sample=sample,
-                actual_answer=response.answer,
+                actual_answer=actual_value,
                 correct=correct,
                 failure_reasons=failure_reasons,
                 tool_call_count=tool_call_count,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from gaia_graph.answer import Answer, empty_answer
 from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.evidence import Evidence
 from gaia_graph.models import ModelClient
@@ -18,6 +19,8 @@ class AgentState(TypedDict):
     plan: str
     draft_answer: str
     final_answer: str
+    answer: Answer
+    output_mode: str
     logs: list[str]
     model_client: ModelClient
     tool_calls: list[ToolCall]
@@ -42,6 +45,7 @@ def initial_state(
     workspace: str | None = None,
     max_iterations: int = 2,
     trace_enabled: bool = False,
+    output_mode: str = "concise",
 ) -> AgentState:
     normalized_question = question.strip()
     if not normalized_question:
@@ -54,6 +58,8 @@ def initial_state(
         "plan": "",
         "draft_answer": "",
         "final_answer": "",
+        "answer": empty_answer(),
+        "output_mode": output_mode,
         "logs": [],
         "model_client": model_client,
         "tool_calls": [],

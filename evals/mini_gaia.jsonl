@@ -1,8 +1,8 @@
-{"id":"math-001","question":"What is 2 + 3 * 4?","expected_answer":"Answer based on tool results: calculator=14","category":"math","attachments":[],"notes":"Routes to calculator."}
-{"id":"math-002","question":"What is (8 + 2) / 5?","expected_answer":"Answer based on tool results: calculator=2","category":"math","attachments":[],"notes":"Checks integer-like float formatting."}
-{"id":"date-001","question":"How many days between 2024-01-01 and 2024-01-11?","expected_answer":"Answer based on tool results: date_tool=10","category":"date","attachments":[],"notes":"Routes to date difference."}
-{"id":"date-002","question":"What weekday was 2024-01-01?","expected_answer":"Answer based on tool results: date_tool=Monday","category":"date","attachments":[],"notes":"Routes to weekday lookup."}
-{"id":"text-001","question":"find 'graph' in 'LangGraph graph state graph'","expected_answer":"Answer based on tool results: text_search=3 matches at positions: 4, 10, 22","category":"text_search","attachments":[],"notes":"Case-insensitive keyword search."}
-{"id":"csv-001","question":"Summarize the attached CSV","expected_answer":"Answer based on parsed files: csv CSV file with 2 data row(s) and 2 column(s)","category":"csv","attachments":["examples/people.csv"],"notes":"Reads CSV attachment shape."}
-{"id":"txt-001","question":"Summarize the attached text file","expected_answer":"Answer based on parsed files: txt Text file with 6 characters","category":"text_file","attachments":["examples/hello.txt"],"notes":"Reads TXT attachment."}
-{"id":"web-001","question":"Use web search evidence for LangGraph","expected_answer":"Answer based on evidence: Mock result for Use web search evidence for LangGraph: Mock evidence snippet about Use web search evidence for LangGraph.","category":"web_evidence","attachments":[],"notes":"Uses mock web evidence."}
+{"id":"math-001","question":"What is 2 + 3 * 4?","expected_answer":"14","category":"math","attachments":[],"notes":"Routes to calculator."}
+{"id":"math-002","question":"What is (8 + 2) / 5?","expected_answer":"2","category":"math","attachments":[],"notes":"Checks integer-like float formatting."}
+{"id":"date-001","question":"How many days between 2024-01-01 and 2024-01-11?","expected_answer":"10","category":"date","attachments":[],"notes":"Routes to date difference."}
+{"id":"date-002","question":"What weekday was 2024-01-01?","expected_answer":"Monday","category":"date","attachments":[],"notes":"Routes to weekday lookup."}
+{"id":"text-001","question":"find 'graph' in 'LangGraph graph state graph'","expected_answer":"3 matches at positions: 4, 10, 22","category":"text_search","attachments":[],"notes":"Case-insensitive keyword search."}
+{"id":"csv-001","question":"Summarize the attached CSV","expected_answer":"CSV file with 2 data row(s) and 2 column(s)","category":"csv","attachments":["examples/people.csv"],"notes":"Reads CSV attachment shape."}
+{"id":"txt-001","question":"Summarize the attached text file","expected_answer":"Text file with 6 characters","category":"text_file","attachments":["examples/hello.txt"],"notes":"Reads TXT attachment."}
+{"id":"web-001","question":"Use web search evidence for LangGraph","expected_answer":"Mock evidence snippet about Use web search evidence for LangGraph.","category":"web_evidence","attachments":[],"notes":"Uses mock web evidence."}
