@@ -23,7 +23,7 @@ def researcher(state: AgentState) -> dict[str, list[Evidence] | list[ParsedFile]
             evidence.extend(_evidence_from_search_result(item) for item in payload)
         elif result.name == "web_fetch" and isinstance(payload, dict):
             evidence.append(_evidence_from_fetch_result(payload))
-        elif result.name in {"read_text_file", "read_csv_file"} and isinstance(payload, dict):
+        elif result.name in {"read_text_file", "read_csv_file", "pdf_extract_text"} and isinstance(payload, dict):
             parsed_files.append(_parsed_file_from_tool_result(payload))
 
     return {

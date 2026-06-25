@@ -10,7 +10,8 @@ This project currently includes an evidence-aware LangGraph flow:
 - a mockable model client abstraction
 - a structured local tool system
 - mock web search and structured evidence records
-- TXT/CSV attachment parsing with a PDF placeholder
+- TXT/CSV attachment parsing with lightweight PDF text extraction
+- a restricted Python expression tool for deterministic local computation
 - a verifier retry loop built with LangGraph conditional edges
 - a small local GAIA-style eval runner
 - structured execution tracing with optional JSON output
@@ -81,9 +82,18 @@ Attach a local TXT or CSV file:
 ```powershell
 python -m gaia_graph "Summarize the attached CSV" --file examples/people.csv
 python -m gaia_graph "Summarize the attached text file" --file examples/hello.txt
+python -m gaia_graph "Summarize the attached PDF" --file examples/sample.pdf
 ```
 
 `--file` can be passed multiple times. File paths are limited to the configured workspace, so the agent does not read arbitrary files outside the project boundary.
+
+Run a restricted Python expression:
+
+```powershell
+python -m gaia_graph "Run Python: sum([2, 4, 6])"
+```
+
+The Python tool supports expressions with literals, arithmetic, comparisons, simple containers, selected safe functions such as `sum` and `len`, and the `math` module. It does not execute statements, imports, file access, network calls, or private attributes.
 
 To use a real OpenAI-compatible model, copy `.env.example` to `.env`, fill in `OPENAI_API_KEY`, and run:
 
@@ -129,11 +139,12 @@ Current local tools:
 - `date_tool`: supports weekday lookup, date difference, and year difference
 - `text_search`: finds a keyword in a given text
 - `web_search`: returns deterministic mock web results for tests and examples
-- `web_fetch`: fetches a URL and extracts title plus readable text
+- `web_fetch`: fetches a URL and extracts title plus readable text, preferring `main`/`article` content and skipping common page chrome
 - `read_text_file`: reads UTF-8 TXT files inside the workspace
 - `read_csv_file`: reads CSV files and reports row/column counts
 - `summarize_table`: returns a small table shape summary
-- `pdf_extract_text`: currently returns a clear not-implemented result
+- `pdf_extract_text`: extracts readable text from simple uncompressed or zlib-compressed PDF streams without an extra dependency
+- `python_eval`: evaluates a restricted Python expression for local computation
 
 The tool router uses deterministic rules for now. Tool calls and tool results are stored as structured data in state rather than being embedded in prompt text.
 
@@ -145,7 +156,7 @@ The CLI accepts one or more `--file` arguments. The router selects a parser by f
 - `.csv` -> `read_csv_file`
 - `.pdf` -> `pdf_extract_text`
 
-Parsed TXT/CSV files are stored separately in `state["parsed_files"]`. The solver can produce a file-backed draft answer from those summaries, and the verifier checks that parsed file summaries are reflected in the answer. PDF support is intentionally a placeholder until a real PDF parser is added.
+Parsed TXT/CSV/PDF files are stored separately in `state["parsed_files"]`. The solver can produce a file-backed draft answer from those summaries, and the verifier checks that parsed file summaries are reflected in the answer. PDF support is intentionally lightweight: it works for simple text-bearing PDFs but is not a replacement for a full parser such as a future optional PDF dependency.
 
 ## Verification Loop
 
@@ -188,7 +199,7 @@ Trace data is stored in `state["trace"]` and returned on `AgentResponse.trace`, 
 - `attachments`
 - `notes`
 
-The current mini eval covers simple math, date reasoning, text search, CSV/TXT attachments, and mock web evidence. Scoring uses normalized exact match: trim, lowercase, and collapse repeated whitespace.
+The current mini eval covers simple math, date reasoning, text search, CSV/TXT/PDF attachments, restricted Python evaluation, and mock web evidence. Scoring uses normalized exact match: trim, lowercase, and collapse repeated whitespace.
 
 ## Exact-Match Answer Formatting
 
@@ -260,4 +271,4 @@ gaia_graph/
 
 ## Next Stage
 
-The next step is to strengthen answer formatting for exact-match output modes.
+The next step is to run failure analysis against the expanded mini eval and make the smallest high-value agent improvements.

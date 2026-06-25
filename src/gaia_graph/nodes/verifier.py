@@ -28,7 +28,9 @@ def verifier(state: AgentState) -> dict[str, bool | int | dict[str, Any] | list[
     missing_evidence_usage = bool(state["evidence"]) and not any(
         item.snippet and item.snippet in state["draft_answer"] for item in state["evidence"]
     )
-    needs_file_parsing = any(call.name in {"read_text_file", "read_csv_file"} for call in state["tool_calls"])
+    needs_file_parsing = any(
+        call.name in {"read_text_file", "read_csv_file", "pdf_extract_text"} for call in state["tool_calls"]
+    )
     missing_parsed_files = needs_file_parsing and not state["parsed_files"]
     missing_file_usage = bool(state["parsed_files"]) and not any(
         item.summary and item.summary in state["draft_answer"] for item in state["parsed_files"]

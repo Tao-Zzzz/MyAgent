@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import re
 from datetime import date, datetime
@@ -27,6 +28,56 @@ _UNARY_OPERATORS: dict[type[ast.unaryop], Callable[[Any], Any]] = {
     ast.UAdd: operator.pos,
     ast.USub: operator.neg,
 }
+
+_PYTHON_SAFE_GLOBALS: dict[str, Any] = {
+    "__builtins__": {},
+    "abs": abs,
+    "len": len,
+    "max": max,
+    "min": min,
+    "round": round,
+    "sorted": sorted,
+    "sum": sum,
+    "math": math,
+}
+
+_ALLOWED_PYTHON_NODES = (
+    ast.Expression,
+    ast.Constant,
+    ast.List,
+    ast.Tuple,
+    ast.Set,
+    ast.Dict,
+    ast.Name,
+    ast.Load,
+    ast.Call,
+    ast.keyword,
+    ast.Attribute,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.BoolOp,
+    ast.Compare,
+    ast.IfExp,
+    ast.Subscript,
+    ast.Slice,
+    ast.Add,
+    ast.Sub,
+    ast.Mult,
+    ast.Div,
+    ast.FloorDiv,
+    ast.Mod,
+    ast.Pow,
+    ast.UAdd,
+    ast.USub,
+    ast.And,
+    ast.Or,
+    ast.Eq,
+    ast.NotEq,
+    ast.Lt,
+    ast.LtE,
+    ast.Gt,
+    ast.GtE,
+)
 
 
 def calculator(expression: str) -> str:
@@ -90,6 +141,24 @@ def text_search(text: str, keyword: str) -> str:
     return f"{len(matches)} matches at positions: {', '.join(str(position) for position in matches)}"
 
 
+def python_eval(expression: str) -> str:
+    """Evaluate a restricted Python expression for deterministic local analysis."""
+
+    parsed = ast.parse(expression, mode="eval")
+    for node in ast.walk(parsed):
+        if not isinstance(node, _ALLOWED_PYTHON_NODES):
+            raise ValueError(f"unsupported Python syntax: {type(node).__name__}")
+        if isinstance(node, ast.Name) and node.id not in _PYTHON_SAFE_GLOBALS:
+            raise ValueError(f"name is not allowed: {node.id}")
+        if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+            raise ValueError("private attributes are not allowed")
+        if isinstance(node, ast.Call):
+            _validate_python_call(node)
+
+    value = eval(compile(parsed, "<gaia-python-eval>", "eval"), _PYTHON_SAFE_GLOBALS, {})
+    return repr(value) if not isinstance(value, str) else value
+
+
 def execute_tool(call: ToolCall) -> ToolResult:
     """Execute one tool call and convert exceptions into ToolResult errors."""
 
@@ -108,6 +177,8 @@ def execute_tool(call: ToolCall) -> ToolResult:
                 text=str(call.args.get("text", "")),
                 keyword=str(call.args.get("keyword", "")),
             )
+        elif call.name == "python_eval":
+            output = python_eval(str(call.args.get("expression", "")))
         elif call.name == "web_search":
             results = mock_web_search(str(call.args.get("query", "")))
             data = [result.__dict__ for result in results]
@@ -152,11 +223,12 @@ def execute_tool(call: ToolCall) -> ToolResult:
                 path=str(call.args.get("path", "")),
                 workspace=_optional_string(call.args.get("workspace")),
             )
+            success = bool(result.content)
             return ToolResult(
                 name=call.name,
-                success=False,
-                output="",
-                error=result.summary,
+                success=success,
+                output=result.summary if success else "",
+                error=None if success else result.summary,
                 data=parsed_file_to_data(result),
             )
         else:
@@ -171,3 +243,17 @@ def _optional_string(value: Any) -> str | None:
     if value is None:
         return None
     return str(value)
+
+
+def _validate_python_call(node: ast.Call) -> None:
+    if isinstance(node.func, ast.Name):
+        if node.func.id not in _PYTHON_SAFE_GLOBALS:
+            raise ValueError(f"function is not allowed: {node.func.id}")
+        return
+    if isinstance(node.func, ast.Attribute):
+        if not isinstance(node.func.value, ast.Name) or node.func.value.id != "math":
+            raise ValueError("only math module attribute calls are allowed")
+        if node.func.attr.startswith("_") or not hasattr(math, node.func.attr):
+            raise ValueError(f"math function is not allowed: {node.func.attr}")
+        return
+    raise ValueError("unsupported function call")

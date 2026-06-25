@@ -14,8 +14,8 @@ from gaia_graph.graph import build_graph, run_graph
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import initial_state
-from gaia_graph.tools import ToolCall
-from gaia_graph.tools.files import read_csv_file, read_text_file
+from gaia_graph.tools import ToolCall, python_eval
+from gaia_graph.tools.files import pdf_extract_text, read_csv_file, read_text_file
 from gaia_graph.tools.web import extract_html_text
 from gaia_graph.tracing import trace_to_json
 
@@ -163,6 +163,17 @@ def test_extract_html_text_returns_title_and_snippet() -> None:
     assert snippet == "Hello Useful body text."
 
 
+def test_extract_html_text_prefers_article_content() -> None:
+    title, snippet = extract_html_text(
+        "<html><head><title>Report</title><meta name='description' content='fallback'></head>"
+        "<body><nav>Menu noise</nav><main><article><h1>Finding</h1>"
+        "<p>Useful article text &amp; evidence.</p></article></main><footer>Footer</footer></body></html>"
+    )
+
+    assert title == "Report"
+    assert snippet == "Finding Useful article text & evidence."
+
+
 def test_cli_can_show_evidence() -> None:
     result = subprocess.run(
         [
@@ -217,7 +228,7 @@ def test_file_tools_reject_paths_outside_workspace(tmp_path) -> None:
     assert "outside the allowed workspace" in executed["tool_results"][0].error
 
 
-def test_pdf_attachment_returns_clear_not_implemented_result(tmp_path) -> None:
+def test_pdf_attachment_returns_clear_no_text_result(tmp_path) -> None:
     pdf_path = tmp_path / "sample.pdf"
     pdf_path.write_bytes(b"%PDF-1.4")
 
@@ -232,17 +243,42 @@ def test_pdf_attachment_returns_clear_not_implemented_result(tmp_path) -> None:
 
     assert executed["tool_results"][0].name == "pdf_extract_text"
     assert executed["tool_results"][0].success is False
-    assert executed["tool_results"][0].error == "PDF text extraction is not implemented yet"
+    assert executed["tool_results"][0].error == "PDF text extraction found no readable text"
+
+
+def test_pdf_attachment_is_parsed_and_used() -> None:
+    response = answer_question("Summarize the attached PDF", files=["examples/sample.pdf"])
+
+    assert response.parsed_files
+    assert response.parsed_files[0].file_type == "pdf"
+    assert response.parsed_files[0].content == "PDF sample answer is 42"
+    assert response.answer == "PDF file with 23 extracted characters"
+    assert response.verification == {"passed": True, "reasons": []}
 
 
 def test_file_tool_helpers_read_txt_and_csv() -> None:
     text = read_text_file("examples/hello.txt")
     csv_file = read_csv_file("examples/people.csv")
+    pdf_file = pdf_extract_text("examples/sample.pdf")
 
     assert text.file_type == "txt"
     assert text.content == "hello\n"
     assert csv_file.rows == 2
     assert csv_file.columns == 2
+    assert pdf_file.content == "PDF sample answer is 42"
+
+
+def test_python_eval_routes_and_uses_result() -> None:
+    response = answer_question("Run Python: sum([2, 4, 6])")
+
+    assert response.answer == "12"
+    assert response.answer_object.explanation == "Answer based on tool results: python_eval=12"
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_python_eval_rejects_unsafe_expression() -> None:
+    with pytest.raises(ValueError, match="allowed"):
+        python_eval("__import__('os').system('echo bad')")
 
 
 def test_verifier_failure_retries_until_max_iterations() -> None:
@@ -304,7 +340,7 @@ def test_full_and_json_output_include_structured_answer_fields() -> None:
 def test_eval_loads_jsonl_samples() -> None:
     samples = load_samples("evals/mini_gaia.jsonl")
 
-    assert len(samples) == 8
+    assert len(samples) == 10
     assert samples[0].id == "math-001"
     assert samples[5].attachments == ["examples/people.csv"]
 
@@ -313,7 +349,7 @@ def test_run_eval_reports_accuracy_and_results() -> None:
     results, accuracy = run_eval("evals/mini_gaia.jsonl")
 
     assert accuracy == 1.0
-    assert len(results) == 8
+    assert len(results) == 10
     assert all(result.correct for result in results)
     assert any(result.sample.category == "csv" for result in results)
 
@@ -326,7 +362,7 @@ def test_eval_module_cli_runs_mini_gaia() -> None:
         text=True,
     )
 
-    assert "accuracy: 100.00% (8/8)" in result.stdout
+    assert "accuracy: 100.00% (10/10)" in result.stdout
     assert "average_iterations: 1.00" in result.stdout
     assert "average_tool_call_count: 1.00" in result.stdout
     assert "PASS math-001" in result.stdout

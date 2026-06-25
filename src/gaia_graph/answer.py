@@ -114,7 +114,8 @@ def _extract_value(
     successful_results = [
         result
         for result in tool_results
-        if result.success and result.name not in {"web_search", "web_fetch", "read_text_file", "read_csv_file"}
+        if result.success
+        and result.name not in {"web_search", "web_fetch", "read_text_file", "read_csv_file", "pdf_extract_text"}
     ]
     if successful_results:
         return "; ".join(result.output for result in successful_results)
@@ -122,7 +123,9 @@ def _extract_value(
     parsed_file_summaries = [
         str(result.data.get("summary", result.output))
         for result in tool_results
-        if result.success and result.name in {"read_text_file", "read_csv_file"} and isinstance(result.data, dict)
+        if result.success
+        and result.name in {"read_text_file", "read_csv_file", "pdf_extract_text"}
+        and isinstance(result.data, dict)
     ]
     if parsed_file_summaries:
         return "; ".join(parsed_file_summaries)

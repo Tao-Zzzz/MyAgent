@@ -6,3 +6,5 @@
 {"id":"csv-001","question":"Summarize the attached CSV","expected_answer":"CSV file with 2 data row(s) and 2 column(s)","category":"csv","attachments":["examples/people.csv"],"notes":"Reads CSV attachment shape."}
 {"id":"txt-001","question":"Summarize the attached text file","expected_answer":"Text file with 6 characters","category":"text_file","attachments":["examples/hello.txt"],"notes":"Reads TXT attachment."}
 {"id":"web-001","question":"Use web search evidence for LangGraph","expected_answer":"Mock evidence snippet about Use web search evidence for LangGraph.","category":"web_evidence","attachments":[],"notes":"Uses mock web evidence."}
+{"id":"pdf-001","question":"Summarize the attached PDF","expected_answer":"PDF file with 23 extracted characters","category":"pdf","attachments":["examples/sample.pdf"],"notes":"Reads simple uncompressed PDF text without extra dependencies."}
+{"id":"python-001","question":"Run Python: sum([2, 4, 6])","expected_answer":"12","category":"python_eval","attachments":[],"notes":"Uses restricted Python expression evaluation."}

@@ -14,8 +14,12 @@ def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
     question = state["question"]
     calls: list[ToolCall] = []
 
+    python_call = _route_python_eval(question)
+    if python_call:
+        calls.append(python_call)
+
     arithmetic = _extract_arithmetic_expression(question)
-    if arithmetic:
+    if arithmetic and not python_call:
         calls.append(ToolCall(name="calculator", args={"expression": arithmetic}))
 
     date_call = _route_date_question(question)
@@ -88,6 +92,20 @@ def _route_web_search(question: str) -> ToolCall | None:
     if any(phrase in lowered for phrase in ("web search", "search web", "evidence", "source")):
         return ToolCall(name="web_search", args={"query": question})
     return None
+
+
+def _route_python_eval(question: str) -> ToolCall | None:
+    pattern = re.compile(
+        r"(?:run|evaluate|eval|execute)?\s*python\s*:\s*(?P<expression>.+)$",
+        flags=re.IGNORECASE,
+    )
+    match = pattern.search(question.strip())
+    if not match:
+        return None
+    expression = match.group("expression").strip().rstrip("?")
+    if not expression:
+        return None
+    return ToolCall(name="python_eval", args={"expression": expression})
 
 
 def _route_attachments(state: AgentState) -> list[ToolCall]:
