@@ -30,6 +30,7 @@ class AgentState(TypedDict):
     attachments: list[Attachment]
     parsed_files: list[ParsedFile]
     workspace: str | None
+    use_real_search: bool
     iteration: int
     max_iterations: int
     verifier_passed: bool
@@ -43,6 +44,7 @@ def initial_state(
     model_client: ModelClient,
     attachments: list[Attachment] | None = None,
     workspace: str | None = None,
+    use_real_search: bool = False,
     max_iterations: int = 2,
     trace_enabled: bool = False,
     output_mode: str = "concise",
@@ -69,6 +71,7 @@ def initial_state(
         "attachments": attachments or [],
         "parsed_files": [],
         "workspace": workspace,
+        "use_real_search": use_real_search,
         "iteration": 0,
         "max_iterations": max_iterations,
         "verifier_passed": False,

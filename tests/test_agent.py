@@ -3,24 +3,27 @@ from __future__ import annotations
 import subprocess
 import sys
 import json
+import base64
 
 import pytest
 
 from gaia_graph.agent import answer_question
+from gaia_graph.app import answer_payload
 from gaia_graph.answer import normalize_answer_value
-from gaia_graph.attachments import Attachment
+from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.eval import load_samples, normalize_answer, run_eval
 from gaia_graph.graph import build_graph, run_graph
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
+from gaia_graph.retrieval import build_document_chunks, retrieve_chunks, tokenize
 from gaia_graph.state import initial_state
 from gaia_graph.tools import ToolCall, python_eval
 from gaia_graph.tools.files import pdf_extract_text, read_csv_file, read_text_file
-from gaia_graph.tools.web import extract_html_text
+from gaia_graph.tools.web import extract_html_text, parse_duckduckgo_html
 from gaia_graph.tracing import trace_to_json
 
 
-def test_answer_question_returns_placeholder_answer() -> None:
+def test_answer_question_returns_mock_fallback_answer() -> None:
     response = answer_question("hello")
 
     assert response.question == "hello"
@@ -48,7 +51,7 @@ def test_answer_question_rejects_empty_question() -> None:
         answer_question("   ")
 
 
-def test_module_cli_outputs_placeholder_answer() -> None:
+def test_module_cli_outputs_mock_fallback_answer() -> None:
     result = subprocess.run(
         [sys.executable, "-m", "gaia_graph", "hello"],
         check=True,
@@ -115,6 +118,16 @@ def test_math_question_routes_to_calculator_and_uses_result() -> None:
     assert response.verification == {"passed": True, "reasons": []}
 
 
+def test_phrase_math_routes_to_tools() -> None:
+    sum_response = answer_question("What is the sum of 2 and 3?")
+    sqrt_response = answer_question("What is the square root of 16?")
+
+    assert sum_response.answer == "5"
+    assert sum_response.answer_object.explanation == "Answer based on tool results: calculator=5"
+    assert sqrt_response.answer == "4"
+    assert sqrt_response.answer_object.explanation == "Answer based on tool results: python_eval=4.0"
+
+
 def test_date_question_routes_to_date_tool() -> None:
     state = initial_state("How many days between 2024-01-01 and 2024-01-11?", MockModelClient())
     routed = {**state, **tool_router(state)}
@@ -151,6 +164,30 @@ def test_web_search_creates_evidence_and_uses_it_in_answer() -> None:
     assert response.answer == "Mock evidence snippet about Use web search evidence for LangGraph."
     assert response.answer_object.evidence_ids[0].startswith("https://example.com/search")
     assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_web_search_can_be_configured_for_real_search() -> None:
+    state = initial_state("Use web search evidence for LangGraph", MockModelClient(), use_real_search=True)
+    routed = {**state, **tool_router(state)}
+
+    assert routed["tool_calls"] == [
+        ToolCall(name="web_search", args={"query": "Use web search evidence for LangGraph", "real_search": True})
+    ]
+
+
+def test_parse_duckduckgo_html_extracts_search_results() -> None:
+    results = parse_duckduckgo_html(
+        """
+        <html><body>
+          <a class="result__a" href="/l/?uddg=https%3A%2F%2Fexample.com%2Fpage">Example Result</a>
+          <a class="result__snippet">A useful snippet about the result.</a>
+        </body></html>
+        """
+    )
+
+    assert results[0].title == "Example Result"
+    assert results[0].snippet == "A useful snippet about the result."
+    assert results[0].url == "https://example.com/page"
 
 
 def test_extract_html_text_returns_title_and_snippet() -> None:
@@ -211,6 +248,99 @@ def test_csv_attachment_is_parsed_with_shape() -> None:
     assert response.answer == "CSV file with 2 data row(s) and 2 column(s)"
 
 
+def test_csv_attachment_can_answer_highest_score_question() -> None:
+    response = answer_question("Who has the highest score?", files=["examples/people.csv"])
+
+    assert response.answer == "Grace"
+    assert response.answer_object.explanation == (
+        "Answer based on parsed files: Grace. Source: CSV file with 2 data row(s) and 2 column(s)"
+    )
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_csv_attachment_can_answer_aggregate_questions() -> None:
+    average = answer_question("What is the average score?", files=["examples/people.csv"])
+    lowest = answer_question("Who has the lowest score?", files=["examples/people.csv"])
+    count = answer_question("How many people are in the CSV?", files=["examples/people.csv"])
+
+    assert average.answer == "11"
+    assert lowest.answer == "Ada"
+    assert count.answer == "2"
+
+
+def test_vendor_scorecard_answers_business_scenario() -> None:
+    top_vendor = answer_question(
+        "Which vendor has the highest total score?",
+        files=["examples/vendor_scores.csv"],
+    )
+    average = answer_question(
+        "What is the average total score?",
+        files=["examples/vendor_scores.csv"],
+    )
+
+    assert top_vendor.answer == "Contoso Insight"
+    assert average.answer == "86"
+
+
+def test_vendor_policy_recommendation_uses_policy_document() -> None:
+    response = answer_question(
+        "Using the policy, which vendor should we recommend?",
+        files=["examples/vendor_scores.csv", "examples/vendor_policy.txt"],
+    )
+
+    assert response.answer == "Fabrikam Metrics (87)"
+    assert "Policy requires security_score at least 85" in response.answer_object.explanation
+    assert "Excluded: Contoso Insight security_score 79 below 85" in response.answer_object.explanation
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_text_knowledge_base_answers_chinese_policy_question() -> None:
+    response = answer_question("差旅报销需要在多久内提交？", files=["examples/company_handbook.txt"])
+
+    assert "15 个自然日内" in response.answer
+    assert "Text file with" in response.answer_object.explanation
+    assert response.parsed_files[0].file_type == "txt"
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_retrieval_tokenizes_and_ranks_mixed_language_chunks() -> None:
+    parsed_files = [
+        ParsedFile(
+            path="hr.txt",
+            file_type="txt",
+            summary="hr",
+            content=(
+                "报销制度：员工提交差旅报销时，需要在行程结束后 15 个自然日内提交材料。\n\n"
+                "远程办公制度：正式员工每周最多可以申请 2 天远程办公。"
+            ),
+        ),
+        ParsedFile(
+            path="security.txt",
+            file_type="txt",
+            summary="security",
+            content="信息安全制度：敏感资料不得上传到未经批准的外部网盘。",
+        ),
+    ]
+
+    tokens = tokenize("远程办公最多几天 remote work?")
+    chunks = build_document_chunks(parsed_files, max_chars=80)
+    hits = retrieve_chunks("远程办公每周最多几天？", parsed_files, limit=2)
+
+    assert "远程办公" in tokens
+    assert len(chunks) >= 2
+    assert hits[0].chunk.source_name == "hr.txt"
+    assert "2 天远程办公" in hits[0].chunk.text
+    assert hits[0].ref.startswith("file-1#chunk-")
+
+
+def test_text_knowledge_base_uses_chunk_references() -> None:
+    response = answer_question("敏感资料可以上传到外部网盘吗？", files=["examples/company_handbook.txt"])
+
+    assert "外部网盘" in response.answer
+    assert "Source: file-1#chunk-" in response.answer
+    assert response.verification == {"passed": True, "reasons": []}
+
+
 def test_file_tools_reject_paths_outside_workspace(tmp_path) -> None:
     outside = tmp_path / "outside.txt"
     outside.write_text("secret", encoding="utf-8")
@@ -253,6 +383,16 @@ def test_pdf_attachment_is_parsed_and_used() -> None:
     assert response.parsed_files[0].file_type == "pdf"
     assert response.parsed_files[0].content == "PDF sample answer is 42"
     assert response.answer == "PDF file with 23 extracted characters"
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_pdf_attachment_can_answer_from_content() -> None:
+    response = answer_question("What answer is in the attached PDF?", files=["examples/sample.pdf"])
+
+    assert response.answer == "42"
+    assert response.answer_object.explanation == (
+        "Answer based on parsed files: 42. Source: PDF file with 23 extracted characters"
+    )
     assert response.verification == {"passed": True, "reasons": []}
 
 
@@ -300,6 +440,19 @@ def test_verifier_can_stop_after_one_failed_iteration() -> None:
     assert result["logs"].count("tool_router: selected 1 tool call(s)") == 1
 
 
+def test_live_search_failure_does_not_retry_network_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_search(query: str):
+        raise TimeoutError("search timed out")
+
+    monkeypatch.setattr("gaia_graph.tools.local.duckduckgo_html_search", fail_search)
+
+    result = run_graph("Use web search evidence for LangGraph", use_real_search=True, max_iterations=2)
+
+    assert result["iteration"] == 2
+    assert result["logs"].count("tool_executor: executed 1 tool call(s), 1 error(s)") == 1
+    assert "live search failed; not retrying network request" in result["failure_reasons"]
+
+
 def test_cli_accepts_max_iterations() -> None:
     result = subprocess.run(
         [
@@ -340,7 +493,7 @@ def test_full_and_json_output_include_structured_answer_fields() -> None:
 def test_eval_loads_jsonl_samples() -> None:
     samples = load_samples("evals/mini_gaia.jsonl")
 
-    assert len(samples) == 10
+    assert len(samples) == 20
     assert samples[0].id == "math-001"
     assert samples[5].attachments == ["examples/people.csv"]
 
@@ -349,7 +502,7 @@ def test_run_eval_reports_accuracy_and_results() -> None:
     results, accuracy = run_eval("evals/mini_gaia.jsonl")
 
     assert accuracy == 1.0
-    assert len(results) == 10
+    assert len(results) == 20
     assert all(result.correct for result in results)
     assert any(result.sample.category == "csv" for result in results)
 
@@ -362,7 +515,7 @@ def test_eval_module_cli_runs_mini_gaia() -> None:
         text=True,
     )
 
-    assert "accuracy: 100.00% (10/10)" in result.stdout
+    assert "accuracy: 100.00% (20/20)" in result.stdout
     assert "average_iterations: 1.00" in result.stdout
     assert "average_tool_call_count: 1.00" in result.stdout
     assert "PASS math-001" in result.stdout
@@ -424,3 +577,125 @@ def test_cli_trace_prints_json() -> None:
 
     assert "Trace:" in result.stdout
     assert '"event_type": "enter"' in result.stdout
+
+
+def test_workbench_answer_payload_runs_file_qa() -> None:
+    status, payload = answer_payload(
+        {
+            "question": "Using the policy, which vendor should we recommend?",
+            "files": ["vendor_scores.csv", "vendor_policy.txt"],
+            "trace": True,
+        }
+    )
+
+    assert status == 200
+    assert payload["answer_object"]["value"] == "Fabrikam Metrics (87)"
+    assert payload["parsed_files"][0]["file_type"] == "csv"
+    assert payload["trace"]
+
+
+def test_workbench_answer_payload_maps_chinese_demo_question() -> None:
+    status, payload = answer_payload(
+        {
+            "question": "根据准入政策，推荐哪家供应商？",
+            "files": ["vendor_scores.csv", "vendor_policy.txt"],
+            "trace": True,
+        }
+    )
+
+    assert status == 200
+    assert payload["question"] == "根据准入政策，推荐哪家供应商？"
+    assert payload["agent_question"] == "Using the policy, which vendor should we recommend?"
+    assert payload["answer_object"]["value"] == "Fabrikam Metrics (87)"
+    assert payload["verification"] == {"passed": True, "reasons": []}
+
+
+def test_workbench_answer_payload_accepts_uploaded_knowledge_file() -> None:
+    content = "客服制度：高优先级工单需要在 4 小时内首次响应。普通工单需要在 1 个工作日内响应。"
+    status, payload = answer_payload(
+        {
+            "question": "高优先级工单需要多久响应？",
+            "uploaded_files": [
+                {
+                    "name": "support_policy.txt",
+                    "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+                }
+            ],
+            "trace": True,
+        }
+    )
+
+    assert status == 200
+    assert "4 小时内首次响应" in payload["answer_object"]["value"]
+    assert payload["parsed_files"][0]["file_type"] == "txt"
+    assert payload["verification"] == {"passed": True, "reasons": []}
+
+
+def test_workbench_answer_payload_persists_named_knowledge_base() -> None:
+    content = "客服制度：高优先级工单需要在 4 小时内首次响应。普通工单需要在 1 个工作日内响应。"
+    knowledge_base = "support-demo-test-unique"
+    first_status, first_payload = answer_payload(
+        {
+            "question": "高优先级工单需要多久响应？",
+            "knowledge_base": knowledge_base,
+            "uploaded_files": [
+                {
+                    "name": "support_policy.txt",
+                    "content": base64.b64encode(content.encode("utf-8")).decode("ascii"),
+                }
+            ],
+            "trace": True,
+        }
+    )
+    second_status, second_payload = answer_payload(
+        {
+            "question": "普通工单需要多久响应？",
+            "knowledge_base": knowledge_base,
+            "uploaded_files": [],
+            "trace": True,
+        }
+    )
+
+    assert first_status == 200
+    assert first_payload["knowledge_base"] == knowledge_base
+    assert second_status == 200
+    assert "1 个工作日内响应" in second_payload["answer_object"]["value"]
+    assert second_payload["source_refs"][0]["name"].startswith("support_policy")
+    assert second_payload["source_refs"][0]["chunks"][0]["id"].startswith("file-1#chunk-")
+    assert second_payload["source_refs"][0]["chunks"][0]["score"] > 0
+    assert second_payload["verification"] == {"passed": True, "reasons": []}
+
+
+def test_workbench_answer_payload_uses_session_context_for_followups() -> None:
+    first_status, first_payload = answer_payload(
+        {
+            "question": "差旅报销需要在多久内提交？",
+            "session_id": "followup-demo-test",
+            "files": ["company_handbook.txt"],
+            "trace": True,
+        }
+    )
+    second_status, second_payload = answer_payload(
+        {
+            "question": "那超过 5000 呢？",
+            "session_id": "followup-demo-test",
+            "files": ["company_handbook.txt"],
+            "trace": True,
+        }
+    )
+
+    assert first_status == 200
+    assert "15 个自然日内" in first_payload["answer_object"]["value"]
+    assert second_status == 200
+    assert "Previous conversation context" in second_payload["agent_question"]
+    assert "超过 5000" in second_payload["agent_question"]
+    assert "财务经理" in second_payload["answer_object"]["value"]
+    assert len(second_payload["conversation"]) == 2
+    assert second_payload["verification"] == {"passed": True, "reasons": []}
+
+
+def test_workbench_answer_payload_rejects_empty_question() -> None:
+    status, payload = answer_payload({"question": "  "})
+
+    assert status == 400
+    assert payload == {"error": "question is required"}

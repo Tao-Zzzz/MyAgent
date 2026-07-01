@@ -109,7 +109,7 @@ def _project_root() -> Path:
     return Path(__file__).absolute().parents[3]
 
 
-def _preview_rows(rows: list[list[str]], limit: int = 3) -> str:
+def _preview_rows(rows: list[list[str]], limit: int = 25) -> str:
     return "\n".join(",".join(row) for row in rows[:limit])
 
 

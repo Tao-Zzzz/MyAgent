@@ -128,6 +128,9 @@ def _extract_value(
         and isinstance(result.data, dict)
     ]
     if parsed_file_summaries:
+        file_answer = _extract_file_answer_from_draft(draft_answer)
+        if file_answer:
+            return file_answer
         return "; ".join(parsed_file_summaries)
 
     if evidence:
@@ -146,6 +149,18 @@ def _infer_unit(tool_calls: list[ToolCall]) -> str | None:
         if action == "year_difference":
             return "years"
     return None
+
+
+def _extract_file_answer_from_draft(draft_answer: str) -> str | None:
+    match = re.search(
+        r"^Answer based on parsed files:\s*(?P<answer>.+?)(?:\.\s+Rationale:|\.\s+Source:)",
+        draft_answer,
+        flags=re.DOTALL,
+    )
+    if not match:
+        return None
+    answer = match.group("answer").strip()
+    return answer or None
 
 
 def _evidence_ids(evidence: list[Evidence]) -> list[str]:

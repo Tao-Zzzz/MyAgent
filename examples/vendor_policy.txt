@@ -1,0 +1,4 @@
+Vendor evaluation policy:
+Choose the vendor with the highest total_score when security_score is at least 85.
+If two vendors tie on total_score, prefer the vendor with the higher support_score.
+Final recommendation should include the selected vendor and the score used.

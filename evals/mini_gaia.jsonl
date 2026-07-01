@@ -8,3 +8,13 @@
 {"id":"web-001","question":"Use web search evidence for LangGraph","expected_answer":"Mock evidence snippet about Use web search evidence for LangGraph.","category":"web_evidence","attachments":[],"notes":"Uses mock web evidence."}
 {"id":"pdf-001","question":"Summarize the attached PDF","expected_answer":"PDF file with 23 extracted characters","category":"pdf","attachments":["examples/sample.pdf"],"notes":"Reads simple uncompressed PDF text without extra dependencies."}
 {"id":"python-001","question":"Run Python: sum([2, 4, 6])","expected_answer":"12","category":"python_eval","attachments":[],"notes":"Uses restricted Python expression evaluation."}
+{"id":"math-003","question":"What is the sum of 2 and 3?","expected_answer":"5","category":"math","attachments":[],"notes":"Natural-language math phrasing."}
+{"id":"math-004","question":"What is the square root of 16?","expected_answer":"4","category":"math","attachments":[],"notes":"Natural-language math phrasing with exponent-style operation."}
+{"id":"csv-002","question":"Who has the highest score?","expected_answer":"Grace","category":"csv_qa","attachments":["examples/people.csv"],"notes":"Answers from CSV content rather than only reporting file shape."}
+{"id":"pdf-002","question":"What answer is in the attached PDF?","expected_answer":"42","category":"pdf_qa","attachments":["examples/sample.pdf"],"notes":"Answers from extracted PDF text."}
+{"id":"csv-003","question":"What is the average score?","expected_answer":"11","category":"csv_qa","attachments":["examples/people.csv"],"notes":"Computes an aggregate over a numeric CSV column."}
+{"id":"csv-004","question":"Who has the lowest score?","expected_answer":"Ada","category":"csv_qa","attachments":["examples/people.csv"],"notes":"Finds the row with the minimum numeric value."}
+{"id":"csv-005","question":"How many people are in the CSV?","expected_answer":"2","category":"csv_qa","attachments":["examples/people.csv"],"notes":"Counts data rows."}
+{"id":"vendor-001","question":"Which vendor has the highest total score?","expected_answer":"Contoso Insight","category":"vendor_scorecard","attachments":["examples/vendor_scores.csv"],"notes":"Raw top score differs from the policy recommendation."}
+{"id":"vendor-002","question":"What is the average total score?","expected_answer":"86","category":"vendor_scorecard","attachments":["examples/vendor_scores.csv"],"notes":"Computes an aggregate over the vendor scorecard."}
+{"id":"vendor-003","question":"Using the policy, which vendor should we recommend?","expected_answer":"Fabrikam Metrics (87)","category":"vendor_policy","attachments":["examples/vendor_scores.csv","examples/vendor_policy.txt"],"notes":"Applies security threshold from the policy document before selecting by total score."}

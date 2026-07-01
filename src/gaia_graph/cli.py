@@ -40,6 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print collected evidence summaries after the answer.",
     )
     parser.add_argument(
+        "--real-search",
+        action="store_true",
+        help="Use live DuckDuckGo HTML search for web_search tool calls. Tests and default runs use mock search.",
+    )
+    parser.add_argument(
         "--max-iterations",
         type=int,
         default=2,
@@ -73,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
         model=args.model,
         files=args.files,
         workspace=".",
+        real_search=args.real_search,
         max_iterations=args.max_iterations,
         trace=args.trace or bool(args.trace_file),
         output=args.output,

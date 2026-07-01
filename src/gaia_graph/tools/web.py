@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from html import unescape
 from html.parser import HTMLParser
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 from urllib.request import Request, urlopen
 
 
@@ -38,6 +39,39 @@ def mock_web_search(query: str) -> list[WebSearchResult]:
             url=f"https://example.com/search?q={normalized_query.replace(' ', '+')}",
         )
     ]
+
+
+def duckduckgo_html_search(query: str, *, max_results: int = 3, timeout: float = 5.0) -> list[WebSearchResult]:
+    """Search DuckDuckGo's HTML endpoint without adding a search SDK dependency."""
+
+    normalized_query = " ".join(query.split())
+    if not normalized_query:
+        raise ValueError("query is required")
+
+    request = Request(
+        f"https://duckduckgo.com/html/?q={quote_plus(normalized_query)}",
+        headers={"User-Agent": "gaia-graph/0.1"},
+    )
+    with urlopen(request, timeout=timeout) as response:
+        html = response.read().decode("utf-8", errors="replace")
+    return parse_duckduckgo_html(html, max_results=max_results)
+
+
+def parse_duckduckgo_html(html: str, *, max_results: int = 3) -> list[WebSearchResult]:
+    """Parse result links and snippets from DuckDuckGo HTML search output."""
+
+    parser = _DuckDuckGoResultParser()
+    parser.feed(html)
+    results: list[WebSearchResult] = []
+    for item in parser.results:
+        title = " ".join(item["title"].split())
+        snippet = " ".join(item["snippet"].split())
+        url = _normalize_duckduckgo_url(item["url"])
+        if title and (snippet or url):
+            results.append(WebSearchResult(title=title, snippet=snippet or title, url=url))
+        if len(results) >= max_results:
+            break
+    return results
 
 
 def web_fetch(url: str, timeout: float = 10.0) -> WebFetchResult:
@@ -103,3 +137,45 @@ class _TextExtractor(HTMLParser):
                 self.main_text_parts.append(cleaned)
             else:
                 self.text_parts.append(cleaned)
+
+
+class _DuckDuckGoResultParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.results: list[dict[str, str]] = []
+        self._current: dict[str, str] | None = None
+        self._capture: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attrs_dict = {name.lower(): value or "" for name, value in attrs}
+        class_name = attrs_dict.get("class", "")
+        if tag == "a" and "result__a" in class_name:
+            self._current = {"title": "", "snippet": "", "url": attrs_dict.get("href", "")}
+            self._capture = "title"
+        elif self._current is not None and "result__snippet" in class_name:
+            self._capture = "snippet"
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self._capture == "title":
+            self._capture = None
+        elif tag in {"a", "div"} and self._current and self._current["title"] and self._current["snippet"]:
+            self.results.append(self._current)
+            self._current = None
+            self._capture = None
+
+    def handle_data(self, data: str) -> None:
+        if self._current is None or self._capture is None:
+            return
+        cleaned = re.sub(r"\s+", " ", unescape(data)).strip()
+        if cleaned:
+            self._current[self._capture] = f"{self._current[self._capture]} {cleaned}".strip()
+
+
+def _normalize_duckduckgo_url(url: str) -> str | None:
+    if not url:
+        return None
+    parsed = urlparse(unescape(url))
+    if (parsed.netloc.endswith("duckduckgo.com") or not parsed.netloc) and parsed.path.startswith("/l/"):
+        target = parse_qs(parsed.query).get("uddg", [""])[0]
+        return unquote(target) or None
+    return unescape(url)

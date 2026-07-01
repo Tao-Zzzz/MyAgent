@@ -65,6 +65,9 @@ def verifier(state: AgentState) -> dict[str, bool | int | dict[str, Any] | list[
         reasons.append("draft answer did not include parsed file summary")
     if not passed and next_iteration >= state["max_iterations"]:
         reasons.append("maximum iterations reached")
+    elif not passed and _has_unrecoverable_live_search_error(state):
+        next_iteration = state["max_iterations"]
+        reasons.append("live search failed; not retrying network request")
 
     return {
         "verification": {"passed": passed, "reasons": reasons},
@@ -73,3 +76,9 @@ def verifier(state: AgentState) -> dict[str, bool | int | dict[str, Any] | list[
         "iteration": next_iteration,
         "logs": state["logs"] + [f"verifier: {'passed' if passed else 'failed'}"],
     }
+
+
+def _has_unrecoverable_live_search_error(state: AgentState) -> bool:
+    return any(call.name == "web_search" and call.args.get("real_search") for call in state["tool_calls"]) and any(
+        result.name == "web_search" and not result.success for result in state["tool_results"]
+    )

@@ -1,6 +1,52 @@
-# Gaia Graph
+# Evidence Workbench
 
-`gaia_graph` is a small Python project for growing a GAIA-style question answering agent with LangGraph.
+`gaia_graph` is a local vendor-evaluation QA workbench built with LangGraph. It lets an analyst ask questions over a supplier scorecard and supporting documents, then inspect the answer, parsed files, evidence records, verification result, and execution trace.
+
+The concrete product scenario is vendor shortlisting: upload a small scorecard CSV, ask which supplier leads on a metric, verify how the answer was produced, and keep the run deterministic enough to regression test.
+
+## Quick Demo
+
+Start the local workbench:
+
+```powershell
+python -m gaia_graph.app --port 8765
+```
+
+Open `http://127.0.0.1:8765` and run the built-in CSV/PDF examples with answer, evidence, parsed file records, and trace shown in one screen.
+
+Ask for a policy-based recommendation using the scorecard and policy note:
+
+```powershell
+python -m gaia_graph "Using the policy, which vendor should we recommend?" --file examples/vendor_scores.csv --file examples/vendor_policy.txt
+# Fabrikam Metrics (87)
+```
+
+Ask for the raw top score separately:
+
+```powershell
+python -m gaia_graph "Which vendor has the highest total score?" --file examples/vendor_scores.csv
+# Contoso Insight
+```
+
+Ask for an aggregate:
+
+```powershell
+python -m gaia_graph "What is the average total score?" --file examples/vendor_scores.csv
+# 86
+```
+
+Show the full structured answer:
+
+```powershell
+python -m gaia_graph "Using the policy, which vendor should we recommend?" --file examples/vendor_scores.csv --file examples/vendor_policy.txt --output full
+```
+
+Run the local regression benchmark:
+
+```powershell
+python -m gaia_graph.eval evals/mini_gaia.jsonl --mock
+# accuracy: 100.00% (20/20)
+```
 
 This project currently includes an evidence-aware LangGraph flow:
 
@@ -10,15 +56,15 @@ This project currently includes an evidence-aware LangGraph flow:
 - a mockable model client abstraction
 - a structured local tool system
 - mock web search and structured evidence records
-- TXT/CSV attachment parsing with lightweight PDF text extraction
+- TXT/CSV attachment question answering with lightweight PDF text extraction
+- a realistic vendor scorecard demo under `examples/vendor_scores.csv`
+- optional live DuckDuckGo HTML search via `--real-search`
 - a restricted Python expression tool for deterministic local computation
 - a verifier retry loop built with LangGraph conditional edges
 - a small local GAIA-style eval runner
 - structured execution tracing with optional JSON output
 - structured exact-match answer formatting with concise, full, and JSON modes
 - tests that do not require an API key or network access
-
-Later stages can add deeper GAIA-style tool capabilities.
 
 ## Install
 
@@ -30,22 +76,30 @@ python -m pip install -e ".[dev]"
 
 ## Run
 
+Run the browser workbench:
+
 ```powershell
-python -m gaia_graph "hello"
+python -m gaia_graph.app --port 8765
+```
+
+The workbench exposes a small local JSON API at `/api/answer` and a single-page UI for trying the included example files.
+
+```powershell
+python -m gaia_graph "Using the policy, which vendor should we recommend?" --file examples/vendor_scores.csv --file examples/vendor_policy.txt
 ```
 
 Or, after installation:
 
 ```powershell
-gaia-graph "hello"
+gaia-graph "Using the policy, which vendor should we recommend?" --file examples/vendor_scores.csv --file examples/vendor_policy.txt
 ```
 
-The current output comes from a mock solver node, so it is deterministic and works without an API key.
+Mock mode is the default, so the local demos and tests are deterministic and work without an API key.
 
-Mock mode is the default. You can also be explicit:
+You can also be explicit:
 
 ```powershell
-python -m gaia_graph "hello" --mock
+python -m gaia_graph "Using the policy, which vendor should we recommend?" --file examples/vendor_scores.csv --file examples/vendor_policy.txt --mock
 ```
 
 Limit verifier retries:
@@ -65,7 +119,10 @@ Show evidence collected from web tools:
 
 ```powershell
 python -m gaia_graph "Use web search evidence for LangGraph" --show-evidence
+python -m gaia_graph "Use web search evidence for LangGraph" --show-evidence --real-search
 ```
+
+`--real-search` is intentionally opt-in. It uses DuckDuckGo's HTML endpoint and can fail or vary with network conditions; the default mock path is what tests and evals use.
 
 Choose the final answer rendering mode:
 
@@ -77,12 +134,19 @@ python -m gaia_graph "What is 2 + 3 * 4?" --output json
 
 `concise` prints only the normalized answer value, which is the safest mode for exact-match evals. `full` prints the value plus explanation, confidence, evidence ids, and failure reasons. `json` prints the structured answer object.
 
-Attach a local TXT or CSV file:
+Attach a local TXT, CSV, or PDF file:
 
 ```powershell
 python -m gaia_graph "Summarize the attached CSV" --file examples/people.csv
+python -m gaia_graph "Using the policy, which vendor should we recommend?" --file examples/vendor_scores.csv --file examples/vendor_policy.txt
+python -m gaia_graph "Which vendor has the highest total score?" --file examples/vendor_scores.csv
+python -m gaia_graph "What is the average total score?" --file examples/vendor_scores.csv
+python -m gaia_graph "Who has the highest score?" --file examples/people.csv
+python -m gaia_graph "What is the average score?" --file examples/people.csv
+python -m gaia_graph "How many people are in the CSV?" --file examples/people.csv
 python -m gaia_graph "Summarize the attached text file" --file examples/hello.txt
 python -m gaia_graph "Summarize the attached PDF" --file examples/sample.pdf
+python -m gaia_graph "What answer is in the attached PDF?" --file examples/sample.pdf
 ```
 
 `--file` can be passed multiple times. File paths are limited to the configured workspace, so the agent does not read arbitrary files outside the project boundary.
@@ -199,7 +263,7 @@ Trace data is stored in `state["trace"]` and returned on `AgentResponse.trace`, 
 - `attachments`
 - `notes`
 
-The current mini eval covers simple math, date reasoning, text search, CSV/TXT/PDF attachments, restricted Python evaluation, and mock web evidence. Scoring uses normalized exact match: trim, lowercase, and collapse repeated whitespace.
+The current mini eval covers simple math, date reasoning, text search, CSV/TXT/PDF attachments, CSV aggregate QA, restricted Python evaluation, and mock web evidence. Scoring uses normalized exact match: trim, lowercase, and collapse repeated whitespace.
 
 ## Exact-Match Answer Formatting
 
@@ -233,6 +297,9 @@ gaia_graph/
   pyproject.toml
   .env.example
   README.md
+  docs/
+    ARCHITECTURE.md
+    DEMO.md
   evals/
     mini_gaia.jsonl
   examples/
@@ -241,6 +308,7 @@ gaia_graph/
       __init__.py
       __main__.py
       agent.py
+      app.py
       cli.py
       config.py
       graph.py
@@ -269,6 +337,12 @@ gaia_graph/
     test_agent.py
 ```
 
-## Next Stage
+## Roadmap
 
-The next step is to run failure analysis against the expanded mini eval and make the smallest high-value agent improvements.
+The next useful improvements are not more mock demos. The highest-value next steps are:
+
+- replace mock web search with a real search adapter while keeping deterministic tests
+- harden live search with source ranking, retries, and better snippets
+- add stronger CSV/table question answering beyond simple aggregates
+- add a richer verifier that explains which evidence or file result is missing
+- add a trace summary command for inspecting failed eval samples

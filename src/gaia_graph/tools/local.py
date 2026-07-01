@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from gaia_graph.tools.base import ToolCall, ToolResult
 from gaia_graph.tools.files import parsed_file_to_data, pdf_extract_text, read_csv_file, read_text_file
-from gaia_graph.tools.web import mock_web_search, web_fetch
+from gaia_graph.tools.web import duckduckgo_html_search, mock_web_search, web_fetch
 
 
 _BINARY_OPERATORS: dict[type[ast.operator], Callable[[Any, Any], Any]] = {
@@ -180,7 +180,10 @@ def execute_tool(call: ToolCall) -> ToolResult:
         elif call.name == "python_eval":
             output = python_eval(str(call.args.get("expression", "")))
         elif call.name == "web_search":
-            results = mock_web_search(str(call.args.get("query", "")))
+            if _as_bool(call.args.get("real_search")):
+                results = duckduckgo_html_search(str(call.args.get("query", "")))
+            else:
+                results = mock_web_search(str(call.args.get("query", "")))
             data = [result.__dict__ for result in results]
             output = "; ".join(result.snippet for result in results)
             return ToolResult(name=call.name, success=True, output=output, data=data)
@@ -243,6 +246,14 @@ def _optional_string(value: Any) -> str | None:
     if value is None:
         return None
     return str(value)
+
+
+def _as_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.lower() in {"1", "true", "yes", "on"}
+    return bool(value)
 
 
 def _validate_python_call(node: ast.Call) -> None:

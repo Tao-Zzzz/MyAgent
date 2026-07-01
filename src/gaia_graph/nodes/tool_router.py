@@ -22,6 +22,10 @@ def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
     if arithmetic and not python_call:
         calls.append(ToolCall(name="calculator", args={"expression": arithmetic}))
 
+    phrase_math = _route_phrase_math(question)
+    if phrase_math and not arithmetic and not python_call:
+        calls.append(phrase_math)
+
     date_call = _route_date_question(question)
     if date_call:
         calls.append(date_call)
@@ -30,7 +34,7 @@ def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
     if text_call:
         calls.append(text_call)
 
-    web_call = _route_web_search(question)
+    web_call = _route_web_search(state)
     if web_call:
         calls.append(web_call)
 
@@ -48,7 +52,11 @@ def _extract_arithmetic_expression(question: str) -> str | None:
     matches = re.findall(r"(?<!\d{4}-)[\d\s+\-*/().%]+", question)
     for match in matches:
         expression = match.strip()
-        if re.search(r"\d", expression) and re.search(r"[+\-*/%]", expression):
+        if (
+            re.search(r"\d", expression)
+            and re.search(r"[+*/%]|\s-\s", expression)
+            and not re.fullmatch(r"-?\d+(?:\.\d+)?", expression)
+        ):
             return expression
     return None
 
@@ -87,10 +95,11 @@ def _route_text_search(question: str) -> ToolCall | None:
     )
 
 
-def _route_web_search(question: str) -> ToolCall | None:
+def _route_web_search(state: AgentState) -> ToolCall | None:
+    question = state["question"]
     lowered = question.lower()
     if any(phrase in lowered for phrase in ("web search", "search web", "evidence", "source")):
-        return ToolCall(name="web_search", args={"query": question})
+        return ToolCall(name="web_search", args={"query": question, "real_search": state["use_real_search"]})
     return None
 
 
@@ -106,6 +115,26 @@ def _route_python_eval(question: str) -> ToolCall | None:
     if not expression:
         return None
     return ToolCall(name="python_eval", args={"expression": expression})
+
+
+def _route_phrase_math(question: str) -> ToolCall | None:
+    lowered = question.lower()
+    sum_match = re.search(r"sum of\s+(\d+)\s+and\s+(\d+)", lowered)
+    if sum_match:
+        left, right = sum_match.groups()
+        return ToolCall(name="calculator", args={"expression": f"{left} + {right}"})
+
+    product_match = re.search(r"product of\s+(\d+)\s+and\s+(\d+)", lowered)
+    if product_match:
+        left, right = product_match.groups()
+        return ToolCall(name="calculator", args={"expression": f"{left} * {right}"})
+
+    square_root_match = re.search(r"square root of\s+(\d+)", lowered)
+    if square_root_match:
+        value = square_root_match.group(1)
+        return ToolCall(name="python_eval", args={"expression": f"math.sqrt({value})"})
+
+    return None
 
 
 def _route_attachments(state: AgentState) -> list[ToolCall]:
