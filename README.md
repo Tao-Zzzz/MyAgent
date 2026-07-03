@@ -55,8 +55,10 @@ This project currently includes an evidence-aware LangGraph flow:
 - a deterministic LangGraph workflow
 - a mockable model client abstraction
 - a structured local tool system
+- hybrid tool routing with deterministic rules plus model-proposed JSON tool calls behind a whitelist
 - mock web search and structured evidence records
 - TXT/CSV attachment question answering with lightweight PDF text extraction
+- grounded local-source claims that bind text answers to retrieved chunk ids
 - a realistic vendor scorecard demo under `examples/vendor_scores.csv`
 - optional live DuckDuckGo HTML search via `--real-search`
 - a restricted Python expression tool for deterministic local computation
@@ -210,7 +212,7 @@ Current local tools:
 - `pdf_extract_text`: extracts readable text from simple uncompressed or zlib-compressed PDF streams without an extra dependency
 - `python_eval`: evaluates a restricted Python expression for local computation
 
-The tool router uses deterministic rules for now. Tool calls and tool results are stored as structured data in state rather than being embedded in prompt text.
+The tool router uses deterministic rules for stable known cases, then falls back to model-proposed JSON tool calls when no rule matches. Model-selected calls are parsed through a whitelist in `src/gaia_graph/tool_selection.py`, so the executor only receives known tool names and validated arguments. On verifier retry, the router gives the model previous tool results and failure reasons so it can revise the next action instead of blindly repeating the first call. Tool calls and tool results are stored as structured data in state rather than being embedded in prompt text.
 
 ## Attachment Handling
 
@@ -286,7 +288,9 @@ Web search and fetch results are converted into `Evidence` objects by the `resea
 
 - `draft_answer` / `final_answer` contain the answer text
 - `evidence` contains source records
+- `grounding` contains local document claims with `source_ref`, `source_path`, `source_text`, and retrieval score
 - `verifier` checks that evidence-backed questions have evidence and that each evidence item has a URL or source id
+- `verifier` also checks grounded local file answers cite the retrieved chunk and keep the claim text supported by the source text
 
 The default `web_search` behavior is mock-backed, so tests are stable and do not call the internet.
 

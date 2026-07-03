@@ -87,7 +87,11 @@ flowchart TD
 
 文件：`src/gaia_graph/nodes/tool_router.py`
 
-`tool_router` 用规则判断应该调用哪些工具。当前支持：
+`tool_router` 采用混合路由：已知高置信场景先走确定性规则；如果没有规则命中，再调用 `model_client.select_tools()` 让模型输出 JSON 工具调用建议。模型建议必须经过 `src/gaia_graph/tool_selection.py` 的白名单和参数校验，执行器不会直接执行任意模型输出。
+
+当 verifier 触发 retry 时，`tool_router` 会把上一轮工具结果、错误和失败原因作为 observations 传回 `select_tools()`，让模型基于反馈改选下一步工具。router 还会拦截历史上已经失败过的相同工具调用，避免无限重复。
+
+当前规则和模型白名单支持：
 
 - 算术表达式，例如 `2 + 3 * 4`。
 - 自然语言数学短语，例如 `sum of 2 and 3`、`square root of 16`。
@@ -191,6 +195,18 @@ flowchart TD
 
 当前证据系统是真实结构，但默认 `web_search` 数据是 mock。`--real-search` 可以走 DuckDuckGo HTML 搜索，但它仍是轻量适配器，还没有搜索 API key 管理、浏览器自动化或多网页检索策略。
 
+## Grounding 设计
+
+本地知识库问答会把命中的 chunk 写成结构化 `GroundingClaim`，字段包括：
+
+- `claim`：答案中被引用的关键结论文本。
+- `source_ref`：例如 `file-1#chunk-2` 的稳定片段引用。
+- `source_path`：来源文件路径。
+- `source_text`：检索命中的原始片段。
+- `score`：本地检索分数。
+
+`verifier` 不只检查答案是否包含文件 summary，还会检查 grounded answer 是否引用了 `source_ref`、来源文件是否确实被解析、`claim` 是否能在 `source_text` 中找到，以及答案是否包含被引用的来源片段。这样可以把“看起来引用了文件”和“答案确实绑定到检索 chunk”区分开。
+
 ## 验证循环设计
 
 验证循环由两部分组成：
@@ -263,7 +279,7 @@ trace 类型在 `src/gaia_graph/tracing.py`。开启 trace 后，图会记录：
 
 这个项目有意保持小而可测，因此限制也很明确：
 
-- 工具路由主要靠规则，不是模型自主选择工具。
+- 工具路由已经支持“规则优先 + 模型 JSON 建议 + 白名单校验”，但还不是完整的长期自主任务规划器。
 - 默认网页搜索是 mock；真实搜索需要显式使用 `--real-search`，且网络结果不稳定。
 - `web_fetch` 只是轻量 HTML 提取，没有反爬处理、浏览器渲染、重定向策略或内容可信度判断。
 - PDF 解析是轻量实现，只适合简单文本 PDF。
@@ -276,7 +292,7 @@ trace 类型在 `src/gaia_graph/tracing.py`。开启 trace 后，图会记录：
 
 建议按“可测能力”逐步增强：
 
-- 把 `tool_router` 从纯规则升级为“规则优先 + 模型建议 + 白名单校验”的混合路由。
+- 把当前 retry-aware tool selection 扩展成更完整的长期 task loop，例如 observe -> decide -> act -> verify -> revise，并记录每步选择依据。
 - 接入真实搜索 API，同时保留 mock 搜索用于测试。
 - 增加更可靠的网页读取层，例如超时、重试、来源去重、正文抽取质量评分。
 - 引入可选 PDF/Excel/OCR 依赖，但保持无依赖路径可测试。

@@ -234,6 +234,8 @@ def execute_tool(call: ToolCall) -> ToolResult:
                 error=None if success else result.summary,
                 data=parsed_file_to_data(result),
             )
+        elif call.name == "agent_observation":
+            raise ValueError(str(call.args.get("message", "agent observation failed")))
         else:
             raise ValueError(f"unknown tool: {call.name}")
     except Exception as exc:

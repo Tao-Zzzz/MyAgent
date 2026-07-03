@@ -153,7 +153,7 @@ def _infer_unit(tool_calls: list[ToolCall]) -> str | None:
 
 def _extract_file_answer_from_draft(draft_answer: str) -> str | None:
     match = re.search(
-        r"^Answer based on parsed files:\s*(?P<answer>.+?)(?:\.\s+Rationale:|\.\s+Source:)",
+        r"^Answer based on parsed files:\s*(?P<answer>.+?)(?:\s+\[Source:|\.\s+Rationale:|\.\s+Source:)",
         draft_answer,
         flags=re.DOTALL,
     )

@@ -7,11 +7,14 @@ import re
 from io import StringIO
 
 from gaia_graph.attachments import ParsedFile
-from gaia_graph.retrieval import RetrievalHit, retrieve_chunks
+from gaia_graph.grounding import GroundingClaim
+from gaia_graph.retrieval import RetrievalHit, retrieve_chunks, tokenize
 from gaia_graph.state import AgentState
 
+MIN_RETRIEVAL_SCORE = 0.2
 
-def solver(state: AgentState) -> dict[str, str | list[str]]:
+
+def solver(state: AgentState) -> dict[str, str | list[str] | list[GroundingClaim]]:
     """Produce a draft answer from the plan."""
 
     if state["evidence"]:
@@ -21,15 +24,18 @@ def solver(state: AgentState) -> dict[str, str | list[str]]:
         draft_answer = f"Answer based on evidence: {evidence_summary}"
         return {
             "draft_answer": draft_answer,
+            "grounding": [],
             "logs": state["logs"] + ["solver: produced an evidence-backed draft answer"],
         }
 
     if state["parsed_files"]:
-        answer = _answer_from_parsed_files(state["question"], state["parsed_files"])
+        answer, grounding, retrieval_warning = _answer_from_parsed_files(state)
         source_summary = "; ".join(item.summary for item in state["parsed_files"][:3])
         draft_answer = f"Answer based on parsed files: {answer}. Source: {source_summary}"
         return {
             "draft_answer": draft_answer,
+            "grounding": grounding,
+            "retrieval_warning": retrieval_warning,
             "logs": state["logs"] + ["solver: produced a file-backed draft answer"],
         }
 
@@ -45,30 +51,33 @@ def solver(state: AgentState) -> dict[str, str | list[str]]:
         draft_answer = state["model_client"].solve(state["question"], state["plan"])
     return {
         "draft_answer": draft_answer,
+        "grounding": [],
         "logs": state["logs"] + ["solver: produced a model-backed draft answer"],
     }
 
 
-def _answer_from_parsed_files(question: str, parsed_files: list[ParsedFile]) -> str:
+def _answer_from_parsed_files(state: AgentState) -> tuple[str, list[GroundingClaim], str]:
+    question = state["question"]
+    parsed_files = state["parsed_files"]
     lowered = question.lower()
     if any(word in lowered for word in ("summarize", "summary", "shape", "row", "column")):
-        return "; ".join(item.summary for item in parsed_files[:3])
+        return "; ".join(item.summary for item in parsed_files[:3]), [], ""
 
     policy_answer = _answer_from_vendor_policy(question, parsed_files)
     if policy_answer:
-        return policy_answer
+        return policy_answer, [], ""
 
     for parsed_file in parsed_files:
         if parsed_file.file_type == "csv":
             csv_answer = _answer_from_csv(question, parsed_file)
             if csv_answer:
-                return csv_answer
+                return csv_answer, [], ""
 
-    text_answer = _answer_from_text_knowledge_base(question, parsed_files)
+    text_answer, grounding, retrieval_warning = _answer_from_text_knowledge_base(state)
     if text_answer:
-        return text_answer
+        return text_answer, grounding, retrieval_warning
 
-    return "; ".join(item.summary for item in parsed_files[:3])
+    return _insufficient_grounding_answer(), [], "insufficient_grounding"
 
 
 def _answer_from_vendor_policy(question: str, parsed_files: list[ParsedFile]) -> str | None:
@@ -171,28 +180,64 @@ def _answer_from_text_content(question: str, content: str) -> str | None:
     return None
 
 
-def _answer_from_text_knowledge_base(question: str, parsed_files: list[ParsedFile]) -> str | None:
+def _answer_from_text_knowledge_base(state: AgentState) -> tuple[str | None, list[GroundingClaim], str]:
+    question = state["question"]
+    parsed_files = state["parsed_files"]
+    focus_question = _focus_question(question)
     direct_answers: list[str] = []
     for parsed_file in parsed_files:
         if not parsed_file.content or parsed_file.file_type not in {"txt", "pdf"}:
             continue
-        direct_answer = _answer_from_text_content(question, parsed_file.content)
+        direct_answer = _answer_from_text_content(focus_question, parsed_file.content)
         if direct_answer:
             direct_answers.append(direct_answer)
 
     if direct_answers:
-        return direct_answers[0]
+        return direct_answers[0], [], ""
 
-    hits = retrieve_chunks(question, parsed_files, limit=4)
+    hits = retrieve_chunks(
+        question,
+        parsed_files,
+        limit=4,
+        embedding_backend=state["embedding_backend"] if state["use_hybrid_retrieval"] else None,
+    )
     if not hits:
-        return None
+        return _insufficient_grounding_answer(), [], "insufficient_grounding"
+
+    best_sentence = _best_extractable_sentence(focus_question, hits)
+    if best_sentence:
+        primary_hit, sentence = best_sentence
+        compressed = _compress_extractive_answer(focus_question, sentence)
+        answer = f"{compressed} [Source: {primary_hit.ref}; Score: {primary_hit.score:.2f}]"
+        grounding = [
+            GroundingClaim(
+                claim=compressed,
+                source_ref=primary_hit.ref,
+                source_path=primary_hit.chunk.source_path,
+                source_text=sentence,
+                score=primary_hit.score,
+            )
+        ]
+        return answer, grounding, ""
+
+    if hits[0].score < MIN_RETRIEVAL_SCORE:
+        return _insufficient_grounding_answer(), [], "insufficient_grounding"
 
     primary = hits[0]
     answer = f"{primary.chunk.text} [Source: {primary.ref}; Score: {primary.score:.2f}]"
+    grounding = [
+        GroundingClaim(
+            claim=primary.chunk.text,
+            source_ref=primary.ref,
+            source_path=primary.chunk.source_path,
+            source_text=primary.chunk.text,
+            score=primary.score,
+        )
+    ]
     if len(hits) == 1:
-        return answer
+        return answer, grounding, ""
     supporting = "; ".join(_format_supporting_hit(hit) for hit in hits[1:4])
-    return f"{answer}. Supporting snippets: {supporting}"
+    return f"{answer}. Supporting snippets: {supporting}", grounding, ""
 
 
 def _is_number(value: str) -> bool:
@@ -246,6 +291,139 @@ def _most_relevant_text_segment(question: str, content: str) -> str | None:
     if not hits:
         return None
     return hits[0].chunk.text
+
+
+def _best_extractable_sentence(question: str, hits: list[RetrievalHit]) -> tuple[RetrievalHit, str] | None:
+    retrieval_terms = set(tokenize(question))
+    query_tokens = {term for term in retrieval_terms if re.fullmatch(r"[a-z0-9_]+", term)}
+    chinese_terms = {term for term in retrieval_terms if not re.fullmatch(r"[a-z0-9_]+", term)}
+    best: tuple[float, RetrievalHit, str] | None = None
+    for hit in hits:
+        for sentence in _candidate_sentences(hit.chunk.text):
+            score = _sentence_score(question, sentence, hit, query_tokens, chinese_terms)
+            if best is None or score > best[0]:
+                best = (score, hit, sentence)
+    if not best or best[0] <= 0:
+        return None
+    return best[1], best[2]
+
+
+def _candidate_sentences(text: str) -> list[str]:
+    normalized = text.replace("\r", "\n")
+    parts = [
+        re.sub(r"\s+", " ", part).strip(" ;")
+        for part in re.split(r"(?<=[。！？.!?])\s*|\n+", normalized)
+        if part.strip()
+    ]
+    candidates: list[str] = []
+    for part in parts:
+        if "：" in part:
+            head, tail = part.split("：", 1)
+            if tail.strip():
+                candidates.append(tail.strip())
+            candidates.append(part.strip())
+        else:
+            candidates.append(part.strip())
+    return list(dict.fromkeys(candidate for candidate in candidates if candidate))
+
+
+def _sentence_score(
+    question: str,
+    sentence: str,
+    hit: RetrievalHit,
+    query_tokens: set[str],
+    chinese_terms: set[str],
+) -> float:
+    lowered_question = question.lower()
+    lowered_sentence = sentence.lower()
+    score = hit.score
+    score += sum(1.8 for term in chinese_terms if term in sentence)
+    score += sum(1.2 for term in query_tokens if term in lowered_sentence)
+
+    if _asks_duration(lowered_question) and re.search(r"\d+(?:\.\d+)?\s*(?:个)?(?:自然日|工作日|日|天|小时|分钟|周|月|年)内?", sentence):
+        score += 8
+    if _asks_quantity(lowered_question) and re.search(r"\d+(?:\.\d+)?\s*(?:家|个|次|天|周|月|年)", sentence):
+        score += 8
+    if _asks_yes_no(lowered_question):
+        if any(word in sentence for word in ("不得", "不能", "不可以", "禁止", "允许", "可以", "需要")):
+            score += 7
+    if any(term in lowered_question for term in ("超过", "over", "more than")) and any(term in sentence for term in ("超过", "高于", "大于")):
+        score += 6
+    if any(term in lowered_question for term in ("审批", "批准", "approve")) and any(term in sentence for term in ("审批", "批准")):
+        score += 5
+    if len(sentence) <= 120:
+        score += 1.5
+    elif len(sentence) >= 220:
+        score -= 2
+    return score
+
+
+def _compress_extractive_answer(question: str, sentence: str) -> str:
+    lowered_question = question.lower()
+    compact = re.sub(r"\s+", " ", sentence).strip()
+
+    duration_match = re.search(r"(\d+(?:\.\d+)?\s*(?:个)?(?:自然日|工作日|日|天|小时|分钟|周|月|年)内?)", compact)
+    quantity_match = re.search(r"(\d+(?:\.\d+)?\s*(?:家|个|次|天|周|月|年))", compact)
+
+    if _asks_duration(lowered_question) and duration_match:
+        span = duration_match.group(1)
+        if any(word in compact for word in ("响应", "首次响应")):
+            return f"{span}{'首次响应' if '首次响应' in compact else '响应'}"
+        if "提交" in compact:
+            return f"{span}提交"
+        if "补齐" in compact:
+            return f"{span}补齐审批材料"
+        return span
+
+    if _asks_quantity(lowered_question) and quantity_match:
+        span = quantity_match.group(1)
+        if "供应商" in compact or "候选供应商" in compact:
+            return f"{span}家供应商"
+        if "远程办公" in compact:
+            return f"{span}远程办公"
+        return span
+
+    if _asks_yes_no(lowered_question):
+        if any(word in compact for word in ("不得", "不能", "不可以", "禁止")):
+            prohibited = _most_relevant_clause(lowered_question, compact, markers=("不得", "不能", "不可以", "禁止"))
+            return f"不可以；{prohibited or compact}"
+        if any(word in compact for word in ("允许", "可以")):
+            return compact
+
+    return compact
+
+
+def _focus_question(question: str) -> str:
+    marker = "Follow-up question:"
+    if marker in question:
+        return question.rsplit(marker, 1)[1].strip()
+    return question
+
+
+def _insufficient_grounding_answer() -> str:
+    return "没有在当前知识库中找到可靠依据"
+
+
+def _most_relevant_clause(lowered_question: str, text: str, *, markers: tuple[str, ...]) -> str | None:
+    clauses = [part.strip(" ，,;；。") for part in re.split(r"[，,;；。]", text) if part.strip()]
+    marked = [clause for clause in clauses if any(marker in clause for marker in markers)]
+    if not marked:
+        return None
+    question_terms = set(tokenize(lowered_question))
+    marked.sort(key=lambda clause: sum(1 for term in question_terms if term in clause), reverse=True)
+    return marked[0]
+
+
+def _asks_duration(lowered_question: str) -> bool:
+    return any(term in lowered_question for term in ("多久", "多长时间", "within how long", "how long", "when"))
+
+
+def _asks_quantity(lowered_question: str) -> bool:
+    return any(term in lowered_question for term in ("几家", "几个", "几天", "多少", "how many"))
+
+
+def _asks_yes_no(lowered_question: str) -> bool:
+    return any(term in lowered_question for term in ("可以", "能否", "能不能", "是否", "can ", "allowed", "permit"))
 
 
 def _format_supporting_hit(hit: RetrievalHit) -> str:

@@ -13,10 +13,12 @@ from gaia_graph.answer import normalize_answer_value
 from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.eval import load_samples, normalize_answer, run_eval
 from gaia_graph.graph import build_graph, run_graph
+from gaia_graph.grounding import GroundingClaim
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
 from gaia_graph.retrieval import build_document_chunks, retrieve_chunks, tokenize
 from gaia_graph.state import initial_state
+from gaia_graph.tool_selection import parse_tool_selection
 from gaia_graph.tools import ToolCall, python_eval
 from gaia_graph.tools.files import pdf_extract_text, read_csv_file, read_text_file
 from gaia_graph.tools.web import extract_html_text, parse_duckduckgo_html
@@ -175,6 +177,71 @@ def test_web_search_can_be_configured_for_real_search() -> None:
     ]
 
 
+def test_model_driven_tool_selection_routes_latest_questions_to_web_search() -> None:
+    response = answer_question("What is the latest LangGraph release today?")
+
+    assert response.evidence
+    assert response.evidence[0].source_type == "web_search"
+    assert response.answer_object.evidence_ids[0].startswith("https://example.com/search")
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_tool_selection_filters_unknown_tools_and_invalid_args() -> None:
+    parsed = parse_tool_selection(
+        json.dumps(
+            {
+                "tool_calls": [
+                    {"name": "unknown_tool", "args": {"x": 1}},
+                    {"name": "web_fetch", "args": {"url": "file:///secret.txt"}},
+                    {"name": "calculator", "args": {"expression": "7 * 8"}},
+                ]
+            }
+        ),
+        use_real_search=False,
+    )
+
+    assert parsed == [ToolCall(name="calculator", args={"expression": "7 * 8"})]
+
+
+def test_model_tool_selection_receives_retry_observations_and_can_change_tool() -> None:
+    class AdaptiveModelClient:
+        def plan(self, question: str) -> str:
+            return f"Plan for {question}"
+
+        def solve(self, question: str, plan: str) -> str:
+            return f"Draft answer for: {question}"
+
+        def select_tools(self, question: str, plan: str, observations: str = "") -> str:
+            if "calculator:" in observations:
+                return json.dumps({"tool_calls": [{"name": "python_eval", "args": {"expression": "6 * 7"}}]})
+            return json.dumps({"tool_calls": [{"name": "calculator", "args": {"expression": "1 / 0"}}]})
+
+    result = run_graph("Use the right tool after a failed first attempt", model_client=AdaptiveModelClient(), max_iterations=3)
+
+    assert result["verifier_passed"] is True
+    assert result["answer"].value == "42"
+    assert any(entry["results"][0]["name"] == "calculator" for entry in result["tool_history"])
+    assert any(entry["results"][0]["name"] == "python_eval" for entry in result["tool_history"])
+
+
+def test_retry_guard_blocks_repeating_same_failed_tool_calls() -> None:
+    class RepeatingModelClient:
+        def plan(self, question: str) -> str:
+            return f"Plan for {question}"
+
+        def solve(self, question: str, plan: str) -> str:
+            return f"Draft answer for: {question}"
+
+        def select_tools(self, question: str, plan: str, observations: str = "") -> str:
+            return json.dumps({"tool_calls": [{"name": "calculator", "args": {"expression": "1 / 0"}}]})
+
+    result = run_graph("Loop forever?", model_client=RepeatingModelClient(), max_iterations=3)
+
+    assert result["verifier_passed"] is False
+    assert any("model repeated the same failing tool calls" in reason for reason in result["failure_reasons"])
+    assert result["tool_history"][-1]["results"][0]["name"] == "agent_observation"
+
+
 def test_parse_duckduckgo_html_extracts_search_results() -> None:
     results = parse_duckduckgo_html(
         """
@@ -297,7 +364,9 @@ def test_vendor_policy_recommendation_uses_policy_document() -> None:
 def test_text_knowledge_base_answers_chinese_policy_question() -> None:
     response = answer_question("差旅报销需要在多久内提交？", files=["examples/company_handbook.txt"])
 
-    assert "15 个自然日内" in response.answer
+    assert response.answer == "15 个自然日内提交"
+    assert response.answer_object.value == "15 个自然日内提交"
+    assert "Source: file-1#chunk-" in response.answer_object.explanation
     assert "Text file with" in response.answer_object.explanation
     assert response.parsed_files[0].file_type == "txt"
     assert response.verification == {"passed": True, "reasons": []}
@@ -333,12 +402,106 @@ def test_retrieval_tokenizes_and_ranks_mixed_language_chunks() -> None:
     assert hits[0].ref.startswith("file-1#chunk-")
 
 
+def test_hybrid_retrieval_can_rank_semantic_match_with_fake_embeddings() -> None:
+    class FakeEmbeddingBackend:
+        def __init__(self, mapping: dict[str, list[float]]) -> None:
+            self.mapping = mapping
+
+        def embed_query(self, text: str) -> list[float]:
+            return self.mapping[text]
+
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return [self.mapping[text] for text in texts]
+
+    parsed_files = [
+        ParsedFile(
+            path="parking.txt",
+            file_type="txt",
+            summary="parking",
+            content="Parking policy: office spaces are assigned by lottery.",
+        ),
+        ParsedFile(
+            path="leave.txt",
+            file_type="txt",
+            summary="leave",
+            content="Leave policy: employees receive 20 days of paid time off each year.",
+        ),
+    ]
+    chunks = build_document_chunks(parsed_files)
+    backend = FakeEmbeddingBackend(
+        {
+            "holiday allowance": [1.0, 0.0],
+            chunks[0].text: [0.0, 1.0],
+            chunks[1].text: [1.0, 0.0],
+        }
+    )
+
+    lexical_hits = retrieve_chunks("holiday allowance", parsed_files, limit=1)
+    hybrid_hits = retrieve_chunks("holiday allowance", parsed_files, limit=1, embedding_backend=backend)
+
+    assert lexical_hits == []
+    assert hybrid_hits[0].chunk.source_name == "leave.txt"
+    assert hybrid_hits[0].embedding_score == 1.0
+
+
 def test_text_knowledge_base_uses_chunk_references() -> None:
     response = answer_question("敏感资料可以上传到外部网盘吗？", files=["examples/company_handbook.txt"])
 
-    assert "外部网盘" in response.answer
-    assert "Source: file-1#chunk-" in response.answer
+    assert response.answer.startswith("不可以；敏感资料不得上传到未经批准的外部网盘")
+    assert "Source: file-1#chunk-" in response.answer_object.explanation
+    assert response.grounding
+    assert response.grounding[0].source_ref in response.draft_answer
+    assert response.grounding[0].claim in response.draft_answer
     assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_text_knowledge_base_returns_insufficient_grounding_when_answer_is_missing() -> None:
+    response = answer_question("停车位政策是什么？", files=["examples/company_handbook.txt"])
+
+    assert response.answer == "没有在当前知识库中找到可靠依据"
+    assert response.answer_object.value == "没有在当前知识库中找到可靠依据"
+    assert response.verification == {
+        "passed": True,
+        "reasons": [],
+        "warnings": ["insufficient_grounding"],
+    }
+
+
+def test_text_knowledge_base_extracts_short_followup_answer() -> None:
+    response = answer_question("那超过 5000 呢？", files=["examples/company_handbook.txt"])
+
+    assert "部门负责人和财务经理共同审批" in response.answer
+    assert "Source: file-1#chunk-" in response.answer_object.explanation
+    assert len(response.answer_object.value) < 40
+    assert response.verification == {"passed": True, "reasons": []}
+
+
+def test_verifier_rejects_ungrounded_chunk_claim() -> None:
+    state = initial_state("policy question", MockModelClient())
+    state["draft_answer"] = "Answer based on parsed files: unsupported claim. Source: Text file with 12 characters"
+    state["parsed_files"] = [
+        ParsedFile(
+            path="policy.txt",
+            file_type="txt",
+            summary="Text file with 12 characters",
+            content="actual policy",
+        )
+    ]
+    state["grounding"] = [
+        GroundingClaim(
+            claim="unsupported claim",
+            source_ref="file-1#chunk-1",
+            source_path="policy.txt",
+            source_text="actual policy",
+            score=1.0,
+        )
+    ]
+
+    verified = {**state, **verifier(state)}
+
+    assert verified["verifier_passed"] is False
+    assert "draft answer did not cite grounding source: file-1#chunk-1" in verified["failure_reasons"]
+    assert "grounding claim is not supported by source text: file-1#chunk-1" in verified["failure_reasons"]
 
 
 def test_file_tools_reject_paths_outside_workspace(tmp_path) -> None:
@@ -607,6 +770,22 @@ def test_workbench_answer_payload_maps_chinese_demo_question() -> None:
     assert payload["question"] == "根据准入政策，推荐哪家供应商？"
     assert payload["agent_question"] == "Using the policy, which vendor should we recommend?"
     assert payload["answer_object"]["value"] == "Fabrikam Metrics (87)"
+    assert payload["verification"] == {"passed": True, "reasons": []}
+
+
+def test_workbench_answer_payload_returns_grounding_for_text_qa() -> None:
+    status, payload = answer_payload(
+        {
+            "question": "敏感资料可以上传到外部网盘吗？",
+            "files": ["company_handbook.txt"],
+            "trace": True,
+        }
+    )
+
+    assert status == 200
+    assert payload["grounding"]
+    assert payload["grounding"][0]["source_ref"].startswith("file-1#chunk-")
+    assert payload["grounding"][0]["claim"] in payload["answer_object"]["explanation"]
     assert payload["verification"] == {"passed": True, "reasons": []}
 
 

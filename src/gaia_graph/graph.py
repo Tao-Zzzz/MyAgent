@@ -8,6 +8,7 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 
 from gaia_graph.attachments import Attachment
+from gaia_graph.embeddings import create_embedding_backend
 from gaia_graph.models import ModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
 from gaia_graph.state import AgentState, initial_state
@@ -54,6 +55,7 @@ def run_graph(
     attachments: list[Attachment] | None = None,
     workspace: str | None = None,
     use_real_search: bool = False,
+    use_hybrid_retrieval: bool = False,
     max_iterations: int = 2,
     trace_enabled: bool = False,
     output_mode: str = "concise",
@@ -61,6 +63,7 @@ def run_graph(
     """Run the compiled graph for one question."""
 
     active_model_client = model_client or create_model_client(mock=mock, model=model)
+    embedding_backend = create_embedding_backend() if use_hybrid_retrieval else None
     graph = build_graph()
     result = graph.invoke(
         initial_state(
@@ -69,6 +72,8 @@ def run_graph(
             attachments,
             workspace,
             use_real_search=use_real_search,
+            use_hybrid_retrieval=use_hybrid_retrieval,
+            embedding_backend=embedding_backend,
             max_iterations=max_iterations,
             trace_enabled=trace_enabled,
             output_mode=output_mode,

@@ -96,10 +96,11 @@ support-demo
 ## 面试可讲的技术点
 
 - LangGraph 工作流：planner、tool_router、tool_executor、researcher、solver、verifier、formatter。
-- 工具路由：根据附件类型调用 TXT、CSV、PDF 解析工具。
+- 工具路由：已知问题走确定性规则；未知问题可由模型输出 JSON 工具调用建议，再经过白名单和参数校验。
 - 知识库配置：HTTP 上传文件可以保存到命名知识库，再复用已有文件工具链。
 - 检索层：文件会被切成 chunk，使用本地 BM25 风格排序召回相关片段。
 - 来源引用：Workbench API 返回 `source_refs` 和命中 chunk，用于展示答案来自哪个文件、哪个片段和相关性分数。
+- Grounded verifier：文本知识库答案会生成结构化 `grounding`，verifier 检查答案是否引用命中 chunk、claim 是否被 source text 支撑。
 - 多轮上下文：Workbench 维护 `session_id` 级别的短期会话历史，追问时自动带入最近问答摘要。
 - 答案可复核：解析文件、答案依据、日志和 trace 都在同一界面展示。
 - 验证闭环：文件问答必须引用解析结果，否则 verifier 会失败。

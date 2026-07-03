@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from gaia_graph.state import AgentState
+from gaia_graph.tool_selection import parse_tool_selection
 from gaia_graph.tools import ToolCall
 
 
@@ -13,6 +14,13 @@ def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
 
     question = state["question"]
     calls: list[ToolCall] = []
+    if state["iteration"] > 0:
+        calls.extend(_route_with_model(state))
+        calls = _dedupe_retry_calls(state, calls)
+        return {
+            "tool_calls": calls,
+            "logs": state["logs"] + [f"tool_router: selected {len(calls)} tool call(s)"],
+        }
 
     python_call = _route_python_eval(question)
     if python_call:
@@ -39,6 +47,10 @@ def tool_router(state: AgentState) -> dict[str, list[ToolCall] | list[str]]:
         calls.append(web_call)
 
     calls.extend(_route_attachments(state))
+
+    if not calls:
+        calls.extend(_route_with_model(state))
+    calls = _dedupe_retry_calls(state, calls)
 
     return {
         "tool_calls": calls,
@@ -150,3 +162,50 @@ def _route_attachments(state: AgentState) -> list[ToolCall]:
         elif lowered.endswith(".pdf"):
             calls.append(ToolCall(name="pdf_extract_text", args=args))
     return calls
+
+
+def _route_with_model(state: AgentState) -> list[ToolCall]:
+    payload = state["model_client"].select_tools(
+        state["question"],
+        state["plan"],
+        _observations_for_model(state),
+    )
+    return parse_tool_selection(payload, use_real_search=state["use_real_search"])
+
+
+def _observations_for_model(state: AgentState) -> str:
+    parts: list[str] = []
+    if state["failure_reasons"]:
+        parts.append("Failure reasons: " + "; ".join(state["failure_reasons"]))
+    for entry in state["tool_history"][-3:]:
+        parts.append(f"Attempt {entry.get('iteration')}: {entry}")
+    return "\n".join(parts)
+
+
+def _dedupe_retry_calls(state: AgentState, calls: list[ToolCall]) -> list[ToolCall]:
+    if not calls or not state["tool_history"]:
+        return calls
+
+    current_calls = [{"name": call.name, "args": _normalized_args(call.args)} for call in calls]
+    if state["failure_reasons"] and any(
+        current_calls == entry.get("calls") and _history_entry_failed(entry)
+        for entry in state["tool_history"]
+    ):
+        return [
+            ToolCall(
+                name="agent_observation",
+                args={"message": "model repeated the same failing tool calls"},
+            )
+        ]
+    return calls
+
+
+def _normalized_args(args: dict[str, object]) -> dict[str, object]:
+    return {key: args[key] for key in sorted(args)}
+
+
+def _history_entry_failed(entry: dict[str, object]) -> bool:
+    results = entry.get("results")
+    if not isinstance(results, list):
+        return False
+    return any(isinstance(result, dict) and result.get("success") is False for result in results)

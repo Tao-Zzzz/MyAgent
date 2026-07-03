@@ -63,6 +63,7 @@ def answer_payload(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         files=selected_files + saved_files + uploaded_files,
         workspace=str(PROJECT_ROOT),
         real_search=bool(payload.get("real_search", False)),
+        hybrid_retrieval=bool(payload.get("hybrid_retrieval", False)),
         trace=bool(payload.get("trace", True)),
         output=str(payload.get("output", "concise")),
     )
@@ -87,6 +88,7 @@ def answer_payload(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         "verification": response.verification,
         "logs": response.logs,
         "evidence": [asdict(item) for item in response.evidence],
+        "grounding": [item.to_dict() for item in response.grounding],
         "parsed_files": [asdict(item) for item in response.parsed_files],
         "source_refs": source_refs,
         "trace": [asdict(item) for item in response.trace],

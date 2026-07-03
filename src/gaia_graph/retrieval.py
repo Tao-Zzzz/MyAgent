@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gaia_graph.attachments import ParsedFile
+from gaia_graph.embeddings import EmbeddingBackend
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,8 @@ class RetrievalHit:
     chunk: DocumentChunk
     score: float
     matched_terms: tuple[str, ...]
+    bm25_score: float = 0.0
+    embedding_score: float | None = None
 
     @property
     def ref(self) -> str:
@@ -80,17 +83,19 @@ def retrieve_chunks(
     parsed_files: list[ParsedFile],
     *,
     limit: int = 4,
+    embedding_backend: EmbeddingBackend | None = None,
 ) -> list[RetrievalHit]:
-    """Return BM25-ranked chunks relevant to the question."""
+    """Return ranked chunks relevant to the question."""
 
     query_terms = tokenize(question)
-    if not query_terms:
+    if not query_terms and embedding_backend is None:
         return []
 
     chunks = build_document_chunks(parsed_files)
     if not chunks:
         return []
 
+    embedding_scores = _embedding_scores(question, chunks, embedding_backend)
     query_counts = Counter(query_terms)
     document_frequency: Counter[str] = Counter()
     chunk_counts = [Counter(chunk.tokens) for chunk in chunks]
@@ -99,22 +104,68 @@ def retrieve_chunks(
 
     average_length = sum(len(chunk.tokens) for chunk in chunks) / len(chunks)
     hits: list[RetrievalHit] = []
-    for chunk, counts in zip(chunks, chunk_counts):
-        score = _bm25_score(
-            query_counts=query_counts,
-            document_counts=counts,
-            document_frequency=document_frequency,
-            document_count=len(chunks),
-            document_length=len(chunk.tokens),
-            average_document_length=average_length,
+    for index, (chunk, counts) in enumerate(zip(chunks, chunk_counts)):
+        bm25_score = (
+            _bm25_score(
+                query_counts=query_counts,
+                document_counts=counts,
+                document_frequency=document_frequency,
+                document_count=len(chunks),
+                document_length=len(chunk.tokens),
+                average_document_length=average_length,
+            )
+            if query_counts
+            else 0.0
         )
+        embedding_score = embedding_scores[index] if embedding_scores else None
+        score = _hybrid_score(bm25_score, embedding_score)
         if score <= 0:
             continue
         matched = tuple(term for term in query_counts if term in counts)
-        hits.append(RetrievalHit(chunk=chunk, score=score, matched_terms=matched))
+        hits.append(
+            RetrievalHit(
+                chunk=chunk,
+                score=score,
+                matched_terms=matched,
+                bm25_score=bm25_score,
+                embedding_score=embedding_score,
+            )
+        )
 
     hits.sort(key=lambda hit: (hit.score, len(hit.chunk.text)), reverse=True)
     return hits[:limit]
+
+
+def _embedding_scores(
+    question: str,
+    chunks: list[DocumentChunk],
+    embedding_backend: EmbeddingBackend | None,
+) -> list[float] | None:
+    if embedding_backend is None:
+        return None
+    query_vector = embedding_backend.embed_query(question)
+    document_vectors = embedding_backend.embed_documents([chunk.text for chunk in chunks])
+    return [_cosine_similarity(query_vector, vector) for vector in document_vectors]
+
+
+def _hybrid_score(bm25_score: float, embedding_score: float | None) -> float:
+    if embedding_score is None:
+        return bm25_score
+    normalized_embedding = max(embedding_score, 0.0)
+    if bm25_score <= 0:
+        return normalized_embedding
+    return bm25_score + normalized_embedding
+
+
+def _cosine_similarity(left: list[float], right: list[float]) -> float:
+    if not left or not right or len(left) != len(right):
+        return 0.0
+    dot = sum(a * b for a, b in zip(left, right))
+    left_norm = math.sqrt(sum(a * a for a in left))
+    right_norm = math.sqrt(sum(b * b for b in right))
+    if left_norm == 0 or right_norm == 0:
+        return 0.0
+    return dot / (left_norm * right_norm)
 
 
 def tokenize(value: str) -> list[str]:
@@ -161,7 +212,7 @@ def _bm25_score(
 def _split_text(content: str, *, max_chars: int, overlap_chars: int) -> list[str]:
     paragraphs = [
         " ".join(part.split())
-        for part in re.split(r"(?:\r?\n\s*){2,}|(?<=[。！？.!?])\s+", content)
+        for part in re.split(r"(?:\r?\n[ \t]*){2,}|(?<=[。！？.!?])\s+", content)
         if part.strip()
     ]
     chunks: list[str] = []

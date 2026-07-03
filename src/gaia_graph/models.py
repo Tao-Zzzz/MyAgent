@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Protocol
 
 from langchain_openai import ChatOpenAI
 
 from gaia_graph.config import Settings, load_settings
+from gaia_graph.tool_selection import tool_specs_prompt
 
 
 class ModelClient(Protocol):
@@ -18,6 +20,9 @@ class ModelClient(Protocol):
 
     def solve(self, question: str, plan: str) -> str:
         """Create a draft answer for the question."""
+
+    def select_tools(self, question: str, plan: str, observations: str = "") -> str:
+        """Return JSON describing tool calls to execute."""
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,14 @@ class MockModelClient:
 
     def solve(self, question: str, plan: str) -> str:
         return f"Draft answer for: {question}"
+
+    def select_tools(self, question: str, plan: str, observations: str = "") -> str:
+        lowered = question.lower()
+        if "calculator:" in observations and "division by zero" in observations.lower():
+            return json.dumps({"tool_calls": []})
+        if "latest" in lowered or "today" in lowered or "current" in lowered:
+            return json.dumps({"tool_calls": [{"name": "web_search", "args": {"query": question}}]})
+        return json.dumps({"tool_calls": []})
 
 
 class OpenAIModelClient:
@@ -68,6 +81,22 @@ class OpenAIModelClient:
                     "Answer the user's question using the provided plan. Keep the answer concise.",
                 ),
                 ("human", f"Question: {question}\nPlan: {plan}"),
+            ]
+        )
+        return str(message.content).strip()
+
+    def select_tools(self, question: str, plan: str, observations: str = "") -> str:
+        message = self._chat_model.invoke(
+            [
+                (
+                    "system",
+                    "You are a tool selector for a general-purpose agent. "
+                    "Return JSON only with shape {\"tool_calls\": [{\"name\": ..., \"args\": {...}}]}. "
+                    "Choose from the whitelisted tools below. "
+                    "Do not invent tools. Prefer the smallest useful tool set.\n\n"
+                    f"{tool_specs_prompt()}",
+                ),
+                ("human", f"Question: {question}\nPlan: {plan}\nObservations from previous attempts:\n{observations}"),
             ]
         )
         return str(message.content).strip()

@@ -45,6 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Use live DuckDuckGo HTML search for web_search tool calls. Tests and default runs use mock search.",
     )
     parser.add_argument(
+        "--hybrid-retrieval",
+        action="store_true",
+        help="Enable optional embedding-assisted retrieval for local text/PDF knowledge-base questions when API settings are available.",
+    )
+    parser.add_argument(
         "--max-iterations",
         type=int,
         default=2,
@@ -79,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         files=args.files,
         workspace=".",
         real_search=args.real_search,
+        hybrid_retrieval=args.hybrid_retrieval,
         max_iterations=args.max_iterations,
         trace=args.trace or bool(args.trace_file),
         output=args.output,

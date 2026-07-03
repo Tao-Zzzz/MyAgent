@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from gaia_graph.answer import Answer
 from gaia_graph.attachments import Attachment, ParsedFile
 from gaia_graph.evidence import Evidence
+from gaia_graph.grounding import GroundingClaim
 from gaia_graph.graph import run_graph
 from gaia_graph.models import ModelClient
 from gaia_graph.tracing import TraceEvent
@@ -24,6 +25,7 @@ class AgentResponse:
     logs: list[str]
     verification: dict[str, object]
     evidence: list[Evidence]
+    grounding: list[GroundingClaim]
     attachments: list[Attachment]
     parsed_files: list[ParsedFile]
     iteration: int
@@ -42,6 +44,7 @@ def answer_question(
     files: list[str] | None = None,
     workspace: str | None = None,
     real_search: bool = False,
+    hybrid_retrieval: bool = False,
     max_iterations: int = 2,
     trace: bool = False,
     output: str = "concise",
@@ -57,6 +60,7 @@ def answer_question(
         attachments=attachments,
         workspace=workspace,
         use_real_search=real_search,
+        use_hybrid_retrieval=hybrid_retrieval,
         max_iterations=max_iterations,
         trace_enabled=trace,
         output_mode=output,
@@ -70,6 +74,7 @@ def answer_question(
         logs=state["logs"],
         verification=state["verification"],
         evidence=state["evidence"],
+        grounding=state["grounding"],
         attachments=state["attachments"],
         parsed_files=state["parsed_files"],
         iteration=state["iteration"],

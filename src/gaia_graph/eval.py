@@ -60,6 +60,7 @@ def run_eval(
     model: str | None = None,
     max_iterations: int = 2,
     workspace: str | None = None,
+    hybrid_retrieval: bool = False,
 ) -> tuple[list[EvalResult], float]:
     """Run all eval samples and return results plus accuracy."""
 
@@ -75,6 +76,7 @@ def run_eval(
             files=sample.attachments,
             workspace=active_workspace,
             max_iterations=max_iterations,
+            hybrid_retrieval=hybrid_retrieval,
             output="concise",
         )
         actual_value = response.answer_object.value
@@ -102,6 +104,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--real", action="store_false", dest="mock", help="Use the configured real model client.")
     parser.add_argument("--model", help="Model name to use.")
     parser.add_argument("--max-iterations", type=int, default=2, help="Maximum verifier iterations per sample.")
+    parser.add_argument(
+        "--hybrid-retrieval",
+        action="store_true",
+        help="Enable optional embedding-assisted retrieval for local text/PDF questions when API settings are available.",
+    )
     return parser
 
 
@@ -112,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         mock=args.mock,
         model=args.model,
         max_iterations=args.max_iterations,
+        hybrid_retrieval=args.hybrid_retrieval,
     )
     print(f"accuracy: {accuracy:.2%} ({sum(result.correct for result in results)}/{len(results)})")
     print(f"average_iterations: {_average_iterations(results):.2f}")
