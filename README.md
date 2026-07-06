@@ -48,6 +48,12 @@ python -m gaia_graph.eval evals/mini_gaia.jsonl --mock
 # accuracy: 100.00% (20/20)
 ```
 
+Print the interview-readiness report:
+
+```powershell
+python -m gaia_graph.readiness --run-eval
+```
+
 This project currently includes an evidence-aware LangGraph flow:
 
 - a `src/` based Python package
@@ -67,6 +73,8 @@ This project currently includes an evidence-aware LangGraph flow:
 - structured execution tracing with optional JSON output
 - structured exact-match answer formatting with concise, full, and JSON modes
 - tests that do not require an API key or network access
+
+For interview prep, start with [docs/INTERVIEW_READY.md](docs/INTERVIEW_READY.md) and [docs/INTERVIEW_DEMO.md](docs/INTERVIEW_DEMO.md). The readiness report from `python -m gaia_graph.readiness` summarizes strengths, proof points, demo commands, and honest limitations.
 
 ## Install
 
@@ -179,6 +187,12 @@ Run the local mini eval:
 
 ```powershell
 python -m gaia_graph.eval evals/mini_gaia.jsonl --mock
+```
+
+Generate the interview summary with live local metrics:
+
+```powershell
+python -m gaia_graph.readiness --run-eval
 ```
 
 The eval command prints accuracy, average iterations, average tool call count, per-sample pass/fail status, expected answer, actual answer, failure reasons, and tool call count.
@@ -304,6 +318,8 @@ gaia_graph/
   docs/
     ARCHITECTURE.md
     DEMO.md
+    INTERVIEW_DEMO.md
+    INTERVIEW_READY.md
   evals/
     mini_gaia.jsonl
   examples/
@@ -317,6 +333,7 @@ gaia_graph/
       config.py
       graph.py
       eval.py
+      readiness.py
       answer.py
       models.py
       state.py

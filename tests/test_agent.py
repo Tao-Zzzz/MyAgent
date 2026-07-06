@@ -16,6 +16,7 @@ from gaia_graph.graph import build_graph, run_graph
 from gaia_graph.grounding import GroundingClaim
 from gaia_graph.models import MockModelClient, OpenAIModelClient, create_model_client
 from gaia_graph.nodes import formatter, planner, researcher, solver, tool_executor, tool_router, verifier
+from gaia_graph.readiness import build_report
 from gaia_graph.retrieval import build_document_chunks, retrieve_chunks, tokenize
 from gaia_graph.state import initial_state
 from gaia_graph.tool_selection import parse_tool_selection
@@ -878,3 +879,34 @@ def test_workbench_answer_payload_rejects_empty_question() -> None:
 
     assert status == 400
     assert payload == {"error": "question is required"}
+
+
+def test_readiness_report_lists_core_capabilities() -> None:
+    report = build_report()
+
+    assert "Gaia Graph Interview Readiness" in report
+    assert "Verdict: strong enough for an engineering interview demo" in report
+    assert "LangGraph state machine" in report
+    assert "Structured tool routing" in report
+    assert "Workbench product surface" in report
+    assert "Known Risks And Next Steps" in report
+
+
+def test_readiness_report_can_include_eval_metrics() -> None:
+    report = build_report(run_local_eval=True)
+
+    assert "Local eval: 100.00% (20/20)" in report
+    assert "Average iterations:" in report
+    assert "Average tool-call batches:" in report
+
+
+def test_readiness_module_cli_prints_report() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "gaia_graph.readiness"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert "Gaia Graph Interview Readiness" in result.stdout
+    assert "Capability Matrix" in result.stdout
