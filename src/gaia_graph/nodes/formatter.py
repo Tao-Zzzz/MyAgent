@@ -17,6 +17,7 @@ def formatter(state: AgentState) -> dict[str, Answer | str | list[str]]:
         tool_calls=state["tool_calls"],
         tool_results=state["tool_results"],
         evidence=state["evidence"],
+        diagnostics=state["verification_diagnostics"],
     )
     return {
         "answer": answer,

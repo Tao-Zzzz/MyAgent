@@ -7,7 +7,7 @@ from typing import Any
 from gaia_graph.state import AgentState
 
 
-def verifier(state: AgentState) -> dict[str, bool | int | dict[str, Any] | list[str]]:
+def verifier(state: AgentState) -> dict[str, bool | int | dict[str, Any] | list[Any]]:
     """Run lightweight checks over the draft answer and tool results."""
 
     next_iteration = state["iteration"] + 1
@@ -78,20 +78,218 @@ def verifier(state: AgentState) -> dict[str, bool | int | dict[str, Any] | list[
         next_iteration = state["max_iterations"]
         reasons.append("live search failed; not retrying network request")
 
+    diagnostics = _build_diagnostics(
+        draft_answer=state["draft_answer"],
+        errors=errors,
+        missing_tool_usage=missing_tool_usage,
+        missing_evidence=missing_evidence,
+        invalid_evidence_source=invalid_evidence_source,
+        missing_evidence_usage=missing_evidence_usage,
+        missing_parsed_files=missing_parsed_files,
+        missing_file_usage=missing_file_usage,
+        grounding_reasons=grounding_reasons,
+        unresolved_retry_failure=unresolved_retry_failure,
+        max_iterations_reached="maximum iterations reached" in reasons,
+        unrecoverable_live_search=not passed and _has_unrecoverable_live_search_error(state),
+        retrieval_warning=state["retrieval_warning"],
+    )
+    if passed:
+        diagnostics = []
+
     return {
-        "verification": _verification_payload(passed, reasons, state["retrieval_warning"]),
+        "verification": _verification_payload(
+            passed,
+            reasons,
+            state["retrieval_warning"],
+            diagnostics,
+        ),
         "verifier_passed": passed,
         "failure_reasons": reasons,
+        "verification_diagnostics": diagnostics,
         "iteration": next_iteration,
         "logs": state["logs"] + [f"verifier: {'passed' if passed else 'failed'}"],
     }
 
 
-def _verification_payload(passed: bool, reasons: list[str], retrieval_warning: str) -> dict[str, Any]:
+def _verification_payload(
+    passed: bool,
+    reasons: list[str],
+    retrieval_warning: str,
+    diagnostics: list[dict[str, str]],
+) -> dict[str, Any]:
     payload: dict[str, Any] = {"passed": passed, "reasons": reasons}
     if retrieval_warning:
         payload["warnings"] = [retrieval_warning]
+    if not passed and diagnostics:
+        payload["diagnostics"] = diagnostics
     return payload
+
+
+def _build_diagnostics(
+    *,
+    draft_answer: str,
+    errors: list[Any],
+    missing_tool_usage: bool,
+    missing_evidence: bool,
+    invalid_evidence_source: bool,
+    missing_evidence_usage: bool,
+    missing_parsed_files: bool,
+    missing_file_usage: bool,
+    grounding_reasons: list[str],
+    unresolved_retry_failure: bool,
+    max_iterations_reached: bool,
+    unrecoverable_live_search: bool,
+    retrieval_warning: str,
+) -> list[dict[str, str]]:
+    diagnostics: list[dict[str, str]] = []
+    if not draft_answer:
+        diagnostics.append(
+            _diagnostic(
+                code="missing_draft_answer",
+                category="answer_generation",
+                severity="high",
+                message="The solver did not produce a draft answer.",
+                suggested_action="Inspect planner and solver inputs before retrying.",
+            )
+        )
+    for result in errors:
+        diagnostics.append(
+            _diagnostic(
+                code="tool_error",
+                category="tool_execution",
+                severity="high",
+                message=f"{result.name} failed: {result.error}",
+                suggested_action="Review tool arguments and decide whether the router should choose a fallback tool.",
+            )
+        )
+    if missing_tool_usage:
+        diagnostics.append(
+            _diagnostic(
+                code="missing_tool_usage",
+                category="tool_usage",
+                severity="medium",
+                message="The draft answer did not include the successful non-evidence tool result.",
+                suggested_action="Revise the solver so the answer cites or incorporates the computed tool output.",
+            )
+        )
+    if missing_evidence:
+        diagnostics.append(
+            _diagnostic(
+                code="missing_evidence",
+                category="evidence",
+                severity="high",
+                message="The workflow requested web evidence but collected none.",
+                suggested_action="Re-run retrieval or switch to a different source strategy before answering.",
+            )
+        )
+    if invalid_evidence_source:
+        diagnostics.append(
+            _diagnostic(
+                code="invalid_evidence_source",
+                category="evidence",
+                severity="high",
+                message="Collected evidence is missing a URL or source identifier.",
+                suggested_action="Normalize evidence records before they reach the verifier.",
+            )
+        )
+    if missing_evidence_usage:
+        diagnostics.append(
+            _diagnostic(
+                code="missing_evidence_usage",
+                category="evidence",
+                severity="medium",
+                message="The draft answer did not quote or use the collected evidence snippet.",
+                suggested_action="Update the solver to bind the final claim to one of the evidence snippets.",
+            )
+        )
+    if missing_parsed_files:
+        diagnostics.append(
+            _diagnostic(
+                code="missing_parsed_files",
+                category="file_parsing",
+                severity="high",
+                message="A file-reading tool was selected but no parsed file record was produced.",
+                suggested_action="Inspect file parsing failures and ensure researcher converts tool output into ParsedFile records.",
+            )
+        )
+    if missing_file_usage:
+        diagnostics.append(
+            _diagnostic(
+                code="missing_file_usage",
+                category="file_grounding",
+                severity="medium",
+                message="The draft answer ignored the parsed-file summary.",
+                suggested_action="Revise the solver so the answer cites the parsed file or derived result explicitly.",
+            )
+        )
+    for reason in grounding_reasons:
+        diagnostics.append(
+            _diagnostic(
+                code="grounding_failure",
+                category="grounding",
+                severity="high",
+                message=reason,
+                suggested_action="Use retrieved chunk references and keep each claim text traceable to its source text.",
+            )
+        )
+    if unresolved_retry_failure:
+        diagnostics.append(
+            _diagnostic(
+                code="unresolved_retry_failure",
+                category="retry",
+                severity="medium",
+                message="A previous tool failure was not meaningfully recovered before the next answer attempt.",
+                suggested_action="Change the next tool plan instead of only reformatting the answer.",
+            )
+        )
+    if retrieval_warning:
+        diagnostics.append(
+            _diagnostic(
+                code="retrieval_warning",
+                category="retrieval",
+                severity="medium",
+                message=f"Retriever warning: {retrieval_warning}.",
+                suggested_action="Broaden or improve retrieval before trusting the answer.",
+            )
+        )
+    if unrecoverable_live_search:
+        diagnostics.append(
+            _diagnostic(
+                code="live_search_unrecoverable",
+                category="network",
+                severity="medium",
+                message="Live search failed and the workflow intentionally avoided repeating the same network request.",
+                suggested_action="Retry later, switch back to mock search, or introduce a different search backend.",
+            )
+        )
+    if max_iterations_reached:
+        diagnostics.append(
+            _diagnostic(
+                code="max_iterations_reached",
+                category="control_flow",
+                severity="medium",
+                message="The graph reached the configured verifier retry limit.",
+                suggested_action="Raise max_iterations only after addressing the underlying failure mode.",
+            )
+        )
+    return diagnostics
+
+
+def _diagnostic(
+    *,
+    code: str,
+    category: str,
+    severity: str,
+    message: str,
+    suggested_action: str,
+) -> dict[str, str]:
+    return {
+        "code": code,
+        "category": category,
+        "severity": severity,
+        "message": message,
+        "suggested_action": suggested_action,
+    }
 
 
 def _has_unrecoverable_live_search_error(state: AgentState) -> bool:

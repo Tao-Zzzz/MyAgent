@@ -32,6 +32,7 @@ class AgentResponse:
     max_iterations: int
     verifier_passed: bool
     failure_reasons: list[str]
+    verification_diagnostics: list[dict[str, str]]
     trace: list[TraceEvent]
 
 
@@ -81,5 +82,6 @@ def answer_question(
         max_iterations=state["max_iterations"],
         verifier_passed=state["verifier_passed"],
         failure_reasons=state["failure_reasons"],
+        verification_diagnostics=state["verification_diagnostics"],
         trace=state["trace"],
     )

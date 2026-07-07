@@ -21,6 +21,7 @@ class Answer:
     explanation: str
     evidence_ids: list[str]
     failure_reasons: list[str]
+    diagnostics: list[dict[str, str]]
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -36,6 +37,7 @@ def empty_answer() -> Answer:
         explanation="",
         evidence_ids=[],
         failure_reasons=[],
+        diagnostics=[],
     )
 
 
@@ -48,6 +50,7 @@ def build_answer(
     tool_calls: list[ToolCall],
     tool_results: list[ToolResult],
     evidence: list[Evidence],
+    diagnostics: list[dict[str, str]] | None = None,
 ) -> Answer:
     """Build a structured exact-match answer from graph state."""
 
@@ -61,6 +64,7 @@ def build_answer(
         explanation=explanation,
         evidence_ids=_evidence_ids(evidence),
         failure_reasons=list(failure_reasons),
+        diagnostics=list(diagnostics or []),
     )
 
 
@@ -86,6 +90,14 @@ def render_answer(answer: Answer, mode: str = "concise") -> str:
         lines.append(f"Evidence IDs: {', '.join(answer.evidence_ids)}")
     if answer.failure_reasons:
         lines.append(f"Failure reasons: {'; '.join(answer.failure_reasons)}")
+    if answer.diagnostics:
+        lines.append("Diagnostics:")
+        for item in answer.diagnostics:
+            code = item.get("code", "unknown")
+            action = item.get("suggested_action", "")
+            lines.append(f"- {code}: {item.get('message', '')}")
+            if action:
+                lines.append(f"  Suggested action: {action}")
     return "\n".join(lines)
 
 

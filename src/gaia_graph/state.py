@@ -42,6 +42,7 @@ class AgentState(TypedDict):
     max_iterations: int
     verifier_passed: bool
     failure_reasons: list[str]
+    verification_diagnostics: list[dict[str, str]]
     trace_enabled: bool
     trace: list[TraceEvent]
 
@@ -90,6 +91,7 @@ def initial_state(
         "max_iterations": max_iterations,
         "verifier_passed": False,
         "failure_reasons": [],
+        "verification_diagnostics": [],
         "trace_enabled": trace_enabled,
         "trace": [],
     }

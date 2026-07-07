@@ -69,6 +69,7 @@ This project currently includes an evidence-aware LangGraph flow:
 - optional live DuckDuckGo HTML search via `--real-search`
 - a restricted Python expression tool for deterministic local computation
 - a verifier retry loop built with LangGraph conditional edges
+- structured verifier diagnostics with suggested next actions
 - a small local GAIA-style eval runner
 - structured execution tracing with optional JSON output
 - structured exact-match answer formatting with concise, full, and JSON modes
@@ -291,6 +292,7 @@ GAIA-style tasks are often graded by exact match, so the project separates the a
 - `explanation`: the draft answer with supporting context
 - `evidence_ids`: URLs or source ids for evidence-backed answers
 - `failure_reasons`: verifier failure reasons when the graph cannot pass
+- `diagnostics`: structured verifier diagnostics with category, severity, message, and suggested action
 
 Normalization currently removes extra whitespace, converts whole-date strings such as `January 1, 2024` to `2024-01-01`, removes numeric thousands separators, and converts integer-like decimals such as `2.0` to `2`.
 

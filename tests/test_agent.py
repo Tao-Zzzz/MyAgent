@@ -591,6 +591,9 @@ def test_verifier_failure_retries_until_max_iterations() -> None:
     assert result["iteration"] == 2
     assert result["verifier_passed"] is False
     assert "maximum iterations reached" in result["failure_reasons"]
+    assert result["verification_diagnostics"]
+    assert any(item["code"] == "unresolved_retry_failure" for item in result["verification_diagnostics"])
+    assert any(item["code"] == "max_iterations_reached" for item in result["verification_diagnostics"])
     assert result["logs"].count("verifier: failed") == 2
     assert "maximum iterations reached" in result["answer"].failure_reasons
 
@@ -604,6 +607,16 @@ def test_verifier_can_stop_after_one_failed_iteration() -> None:
     assert result["logs"].count("tool_router: selected 1 tool call(s)") == 1
 
 
+def test_verifier_exposes_structured_diagnostics_in_failure_payload() -> None:
+    result = run_graph("What is 1 / 0?", max_iterations=1)
+
+    assert result["verification"]["passed"] is False
+    diagnostics = result["verification"]["diagnostics"]
+    assert any(item["code"] == "tool_error" for item in diagnostics)
+    assert any(item["category"] == "tool_execution" for item in diagnostics)
+    assert any("Suggested action" not in item["message"] for item in diagnostics)
+
+
 def test_live_search_failure_does_not_retry_network_request(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail_search(query: str):
         raise TimeoutError("search timed out")
@@ -615,6 +628,7 @@ def test_live_search_failure_does_not_retry_network_request(monkeypatch: pytest.
     assert result["iteration"] == 2
     assert result["logs"].count("tool_executor: executed 1 tool call(s), 1 error(s)") == 1
     assert "live search failed; not retrying network request" in result["failure_reasons"]
+    assert any(item["code"] == "live_search_unrecoverable" for item in result["verification_diagnostics"])
 
 
 def test_cli_accepts_max_iterations() -> None:
@@ -652,6 +666,17 @@ def test_full_and_json_output_include_structured_answer_fields() -> None:
     assert "Evidence IDs: https://example.com/search" in full.answer
     assert data["value"] == "Mock evidence snippet about Use web search evidence for LangGraph."
     assert data["evidence_ids"][0].startswith("https://example.com/search")
+
+
+def test_failed_full_and_json_output_include_diagnostics() -> None:
+    full = answer_question("What is 1 / 0?", max_iterations=1, output="full")
+    json_response = answer_question("What is 1 / 0?", max_iterations=1, output="json")
+    data = json.loads(json_response.answer)
+
+    assert "Diagnostics:" in full.answer
+    assert "tool_error" in full.answer
+    assert data["diagnostics"]
+    assert any(item["code"] == "tool_error" for item in data["diagnostics"])
 
 
 def test_eval_loads_jsonl_samples() -> None:
@@ -879,6 +904,21 @@ def test_workbench_answer_payload_rejects_empty_question() -> None:
 
     assert status == 400
     assert payload == {"error": "question is required"}
+
+
+def test_workbench_answer_payload_returns_verification_diagnostics_on_failure() -> None:
+    status, payload = answer_payload(
+        {
+            "question": "What is 1 / 0?",
+            "trace": True,
+            "output": "full",
+        }
+    )
+
+    assert status == 200
+    assert payload["verification"]["passed"] is False
+    assert payload["verification_diagnostics"]
+    assert any(item["code"] in {"tool_error", "unresolved_retry_failure"} for item in payload["verification_diagnostics"])
 
 
 def test_readiness_report_lists_core_capabilities() -> None:

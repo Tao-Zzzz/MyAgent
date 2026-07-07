@@ -86,6 +86,7 @@ def answer_payload(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         "answer": response.answer,
         "answer_object": response.answer_object.to_dict(),
         "verification": response.verification,
+        "verification_diagnostics": response.verification_diagnostics,
         "logs": response.logs,
         "evidence": [asdict(item) for item in response.evidence],
         "grounding": [item.to_dict() for item in response.grounding],
@@ -718,6 +719,15 @@ INDEX_HTML = """<!doctype html>
     const meta = document.getElementById('meta');
     const explain = document.getElementById('explain');
     const evidence = document.getElementById('evidence');
+    const diagnostics = document.createElement('div');
+    diagnostics.id = 'diagnostics';
+    diagnostics.className = 'list';
+    const diagnosticsSection = document.createElement('section');
+    const diagnosticsTitle = document.createElement('h2');
+    diagnosticsTitle.textContent = 'Verifier Diagnostics';
+    diagnosticsSection.appendChild(diagnosticsTitle);
+    diagnosticsSection.appendChild(diagnostics);
+    evidence.parentElement.insertAdjacentElement('afterend', diagnosticsSection);
     const files = document.getElementById('files');
     const traceBox = document.getElementById('traceBox');
     const logs = document.getElementById('logs');
@@ -775,6 +785,7 @@ INDEX_HTML = """<!doctype html>
       meta.textContent = '';
       explain.textContent = '正在解析文件、执行工具并验证答案。';
       evidence.innerHTML = '';
+      diagnostics.innerHTML = '';
       files.innerHTML = '';
       logs.innerHTML = '';
       conversation.innerHTML = '';
@@ -833,6 +844,11 @@ INDEX_HTML = """<!doctype html>
         data.evidence,
         item => '<strong>' + escapeHtml(item.title || '证据') + '</strong><br>' + escapeHtml(item.snippet || '') + '<br><span class="meta">' + escapeHtml(item.url || item.source_id || '') + '</span>',
         '暂无外部证据；本次结论来自本地知识库文件。'
+      );
+      diagnostics.innerHTML = renderList(
+        data.verification_diagnostics || [],
+        item => '<strong>' + escapeHtml(item.code || 'diagnostic') + '</strong><br><span class="meta">' + escapeHtml(item.severity || '') + ' | ' + escapeHtml(item.category || '') + '</span><br>' + escapeHtml(item.message || '') + '<br><span class="meta">Suggested action: ' + escapeHtml(item.suggested_action || '') + '</span>',
+        'No verifier diagnostics for this run.'
       );
       files.innerHTML = renderList(
         data.parsed_files,

@@ -16,8 +16,9 @@ This project is ready for an engineering interview demo when it is presented hon
 2. Tools are structured and validated before execution.
 3. Answers are separated from evidence and from exact-match eval values.
 4. The verifier can reject answers and trigger a retry loop.
-5. The repo has deterministic local tests and a local eval set.
-6. There is a usable product surface, not only backend code.
+5. Verifier failures are structured into categories, severity, and suggested next actions.
+6. The repo has deterministic local tests and a local eval set.
+7. There is a usable product surface, not only backend code.
 
 ## Best Demo Sequence
 
@@ -73,6 +74,10 @@ The router emits `ToolCall` objects, model-selected tools pass through a whiteli
 ### What proof do you have that the behavior is stable?
 
 The project defaults to mock mode, the test suite runs without network or API keys, and the local eval set gives exact-match regression evidence over supported capabilities.
+
+### What happens when the agent is wrong or under-grounded?
+
+It does not only return a flat error string. The verifier records structured diagnostics that classify the failure, explain what was missing, and suggest the next corrective action. That makes the system easier to debug and easier to extend safely.
 
 ### What are the main weaknesses?
 

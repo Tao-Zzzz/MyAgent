@@ -67,6 +67,12 @@ CAPABILITIES: tuple[Capability, ...] = (
         interview_point="Failures are part of state and final output instead of crashing or silently pretending success.",
     ),
     Capability(
+        name="Structured verifier diagnostics",
+        proof="Failed verification produces diagnostics with code, category, severity, message, and suggested_action.",
+        demo='python -m gaia_graph "What is 1 / 0?" --max-iterations 1 --output json',
+        interview_point="This gives the interviewer a clear failure-analysis story instead of a flat error string.",
+    ),
+    Capability(
         name="Exact-match answer object",
         proof="Answer.value is separated from explanation, evidence_ids, confidence, unit, and failure_reasons.",
         demo='python -m gaia_graph "What is the average total score?" --file examples/vendor_scores.csv --output json',
